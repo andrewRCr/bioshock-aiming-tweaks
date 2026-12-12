@@ -8,7 +8,6 @@ Version 0.1.0.
 - **Works with the in-game Zoom binding or `ZoomHold`.** By default, `InterceptZoomCycle=1` turns any key or button
   bound to `ZoomCycle` in the in-game Controls menu into a hold, with no `User.ini` edits needed. You can also bind any
   key or button to `ZoomHold` in `User.ini`.
-- **Standalone ASI mod.** Runs directly through Ultimate ASI Loader.
 - **Safe across game updates.** Verifies the target code by byte anchor and hash before patching; if an update changes
   it, the mod logs one line and leaves the game untouched.
 
@@ -52,7 +51,10 @@ With the game closed, copy `BS2LE_ZoomHold.asi` and `BS2LE_ZoomHold.ini` into `B
 
 ## Tested with
 
-Version 0.1.0, on Steam build 27329463 on Windows 11, loaded by Ultimate ASI Loader 10.1.2, with Right Mouse bound to `ZoomHold`. Not yet tested: SteamOS (Proton).
+Version 0.1.0, on Steam build 27329463, loaded by Ultimate ASI Loader 10.1.2:
+
+- Windows 11, with Right Mouse bound to `ZoomHold`.
+- SteamOS (Proton), with Left Trigger bound to `ZoomHold` in `User.ini`.
 
 ## Build
 
