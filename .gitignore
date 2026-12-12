@@ -1,0 +1,4 @@
+# build and release outputs
+build/
+releases/
+games/*/build/

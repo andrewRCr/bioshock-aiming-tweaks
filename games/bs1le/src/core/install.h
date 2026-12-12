@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: MIT
+
+// install.h: which process is the game, finding the zoom hold's code in its build, and installing its detours
+
+#pragma once
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "features/zoom_hold.h"
+
+/// the executable's file name starts with "BioshockHD", in any case: the game and renamed copies. any other program
+/// the loader is loaded into is left alone.
+bool is_game(const wchar_t *exe_path);
+
+/// the zoom hold's code as find_zoom found it
+struct ZoomFound {
+    uint8_t *tick;    ///< the per-frame input poll, which the zoom hold detours
+    uint8_t *runner;  ///< the command runner, which the zoom hold detours
+    ZoomCode code;    ///< what the zoom hold calls and reads
+};
+
+/// find the zoom hold's code in the image at base: each piece by its anchor, checked by hashes and repeated offsets
+/// @param why on failure, what wasn't found or didn't check out, for the log
+/// @return false if any piece is missing, found more than once or changed; out is then incomplete
+bool find_zoom(const uint8_t *base, ZoomFound *out, char *why, size_t n);
+
+/// what install did
+struct Installed {
+    uint32_t timestamp;         ///< the image's PE timestamp
+    bool found;                 ///< find_zoom found and verified every piece
+    bool installed;             ///< both detours are in place and active
+    bool intercept_zoom_cycle;  ///< ZoomCycle bindings are intercepted as holds too
+    uint32_t find_ms;           ///< how long finding it took, in milliseconds
+    char why[160];              ///< why not, if !installed
+};
+
+/// find and verify the game's code in base, then detour the input poll and command runner
+/// @param intercept_zoom_cycle also treat bindings of ZoomCycle as holds
+Installed install(uint8_t *base, bool intercept_zoom_cycle);
+
+/// write install's outcome to the log
+void log_installed(const Installed &in);

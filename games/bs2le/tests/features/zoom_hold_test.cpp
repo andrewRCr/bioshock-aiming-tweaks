@@ -1,0 +1,231 @@
+// SPDX-License-Identifier: MIT
+
+// zoom_hold_test.cpp: the zoom hold's rules, command matching, object reading and UpdateInput tick (features/zoom_hold.cpp)
+
+#include <windows.h>
+
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+#include <wchar.h>
+
+#include "../fakes.h"
+#include "arc-modkit/test.h"
+#include "features/zoom_hold.h"
+
+namespace {
+
+using namespace fakes;
+
+constexpr ZoomView kUnzoomed = {-1, 75.0f, 75.0f};
+constexpr ZoomView kZoomed = {0, 40.0f, 75.0f};
+
+HoldState at_rest(float fov) {
+    HoldState s{};
+    zoom_watch_reset(s);
+    for (int i = 0; i <= (int)kSteadyFrames; i++) zoom_watch(s, fov);
+    return s;
+}
+
+void command_matching_respects_intercept_setting() {
+    CHECK(is_zoom_command(L"ZoomHold", false));
+    CHECK(is_zoom_command(L"  zoomhold  ", false));
+    CHECK(!is_zoom_command(L"ZoomHolder", true));
+    CHECK(!is_zoom_command(L"ZoomCycle", false));
+    CHECK(is_zoom_command(L"ZoomCycle", true));
+    CHECK(is_zoom_command(L"  zoomcycle ", true));
+    CHECK(!is_zoom_command(L"ZoomCycle | onRelease ZoomCycle", true));
+    CHECK(!is_zoom_command(L"Fire", true));
+    CHECK(!is_zoom_command(nullptr, true));
+}
+
+void the_button_down_unzoomed_presses_at_once() {
+    HoldState s{};
+    zoom_watch_reset(s);
+    CHECK(zoom_step(s, true, kUnzoomed, 1000) == ZoomStep::press);
+}
+
+void a_zoom_that_matches_the_button_is_settled() {
+    HoldState s = at_rest(40.0f);
+    CHECK(zoom_step(s, true, kZoomed, 1000) == ZoomStep::settled);
+    s = at_rest(75.0f);
+    CHECK(zoom_step(s, false, kUnzoomed, 1000) == ZoomStep::settled);
+}
+
+void a_release_waits_for_the_view_to_hold_still() {
+    HoldState s{};
+    zoom_watch_reset(s);
+    zoom_watch(s, 40.0f);
+    for (uint32_t i = 0; i < kSteadyFrames; i++) {
+        CHECK(zoom_step(s, false, kZoomed, 1000) == ZoomStep::wait);
+        zoom_watch(s, 40.0f);
+    }
+    CHECK(zoom_step(s, false, kZoomed, 1000) == ZoomStep::press);
+}
+
+void no_press_while_the_view_fades() {
+    HoldState s{};
+    zoom_watch_reset(s);
+    ZoomView v = kZoomed;
+    for (int i = 0; i < 20; i++) {
+        v.fov = 40.0f + i;
+        zoom_watch(s, v.fov);
+        CHECK(zoom_step(s, false, v, 1000 + 16 * i) == ZoomStep::wait);
+    }
+}
+
+void a_press_that_changed_nothing_is_sent_again_after_the_wait() {
+    HoldState s = at_rest(75.0f);
+    CHECK(zoom_step(s, true, kUnzoomed, 1000) == ZoomStep::press);
+    CHECK(zoom_step(s, true, kUnzoomed, 1000 + kRetryMs - 1) == ZoomStep::wait);
+    CHECK(zoom_step(s, true, kUnzoomed, 1000 + kRetryMs) == ZoomStep::press);
+}
+
+void it_gives_up_after_the_last_press_until_the_button_changes() {
+    HoldState s = at_rest(75.0f);
+    uint32_t t = 1000;
+    for (uint32_t i = 0; i < kMaxPresses; i++, t += kRetryMs)
+        CHECK(zoom_step(s, true, kUnzoomed, t) == ZoomStep::press);
+    CHECK(zoom_step(s, true, kUnzoomed, t) == ZoomStep::gave_up);
+    CHECK(zoom_step(s, false, kZoomed, t + 11 * kRetryMs) == ZoomStep::press);
+}
+
+void a_zoom_dropped_while_held_is_restored() {
+    HoldState s = at_rest(40.0f);
+    CHECK(zoom_step(s, true, kZoomed, 1000) == ZoomStep::settled);
+    zoom_watch(s, 75.0f);
+    CHECK(zoom_step(s, true, kUnzoomed, 1016) == ZoomStep::press);
+}
+
+void a_player_holding_a_weapon_reads_its_zoom() {
+    reset_game();
+    const ZoomFields f = fields();
+    put(g_weapon, kZoomLevel, 1);
+    put(g_controller, kDesiredFov, 30.0f);
+    ZoomView v{};
+    CHECK(read_zoom(code(), f, &g_controller, &v));
+    CHECK(v.level == 1 && v.fov == 30.0f && v.default_fov == 75.0f);
+}
+
+void broken_chains_read_nothing() {
+    reset_game();
+    const ZoomFields f = fields();
+    ZoomView v{};
+    put(g_controller, kPawn, (const void *)nullptr);
+    CHECK(!read_zoom(code(), f, &g_controller, &v));
+    reset_game();
+    put(g_hands, kHoldable, unmapped());
+    CHECK(!read_zoom(code(), f, &g_controller, &v));
+}
+
+void the_lookups_find_each_field() {
+    reset_game();
+    ZoomFields f;
+    char why[200] = "";
+    CHECK(zoom_lookup(code(), &f, why, sizeof why));
+    CHECK(f.pawn == kPawn && f.hands == kHands && f.holdable == kHoldable && f.zoom_level == kZoomLevel &&
+          f.desired_fov == kDesiredFov && f.default_fov == kDefaultFov);
+}
+
+void run(const wchar_t *cmd, int action) {
+    put(g_input, kAction, action);
+    zoom_runner(&g_input, nullptr, cmd, g_log_device);
+}
+
+void tick() {
+    const uint32_t ret = zoom_tick(&g_viewport, nullptr, 1, 2);
+    CHECK(ret == g_tick_ret && g_tick_a1 == 1 && g_tick_a2 == 2);
+}
+
+void use(bool intercept_cycle) {
+    if (g_execed)
+        while (GetTickCount() - g_last_exec_at <= kLingerMs) Sleep(20);
+    *zoom_runner_orig() = (void *)fake_runner;
+    *zoom_tick_orig() = (void *)fake_tick;
+    zoom_use(code(), intercept_cycle);
+    reset_game();
+    run(L"ZoomHold", 3);
+    for (int i = 0; i <= (int)kSteadyFrames; i++) tick();
+    g_exec_count = g_passed_count = g_tick_calls = 0;
+}
+
+void tick_forwards_args_and_return_value() {
+    use(true);
+    g_tick_ret = 0xdeadbeef;
+    const uint32_t ret = zoom_tick(&g_viewport, nullptr, 0x11, 0x22);
+    CHECK(ret == 0xdeadbeef && g_tick_calls == 1 && g_tick_a1 == 0x11 && g_tick_a2 == 0x22);
+    g_tick_ret = 0x12345678;
+}
+
+void other_bindings_pass_through() {
+    use(false);
+    run(L"ZoomCycle", 1);
+    run(L"ZoomCycle | OnRelease ZoomCycle", 1);
+    run(L"ZoomHolder", 1);
+    CHECK(g_passed_count == 3 && g_exec_count == 0);
+}
+
+void intercept_zoom_cycle_handles_plain_zoom_cycle_as_hold() {
+    use(true);
+    run(L"ZoomCycle", 1);
+    CHECK(g_passed_count == 0 && g_exec_count == 1 && !wcscmp(g_execs[0], L"ZoomCycle"));
+    put(g_weapon, kZoomLevel, 0);
+    put(g_controller, kDesiredFov, 40.0f);
+    for (uint32_t i = 0; i <= kSteadyFrames; i++) tick();
+    run(L"ZoomCycle", 3);
+    CHECK(g_exec_count == 2 && !wcscmp(g_execs[1], L"ZoomCycle"));
+}
+
+void the_release_unzooms_once_the_view_holds_still() {
+    use(true);
+    run(L"ZoomHold", 1);
+    put(g_weapon, kZoomLevel, 0);
+    for (int i = 0; i < 5; i++) {
+        put(g_controller, kDesiredFov, 70.0f - 5 * i);
+        tick();
+    }
+    run(L"ZoomHold", 3);
+    CHECK(g_exec_count == 1);
+    for (uint32_t i = 1; i < kSteadyFrames; i++) tick();
+    CHECK(g_exec_count == 1);
+    tick();
+    CHECK(g_exec_count == 2 && !wcscmp(g_execs[1], L"ZoomCycle"));
+    put(g_weapon, kZoomLevel, -1);
+    put(g_controller, kDesiredFov, 75.0f);
+    for (int i = 0; i < 10; i++) tick();
+    CHECK(g_exec_count == 2);
+}
+
+void a_late_zoom_after_release_is_undone() {
+    use(true);
+    run(L"ZoomHold", 1);
+    run(L"ZoomHold", 3);
+    CHECK(g_exec_count == 1);
+    put(g_weapon, kZoomLevel, 0);
+    put(g_controller, kDesiredFov, 40.0f);
+    for (uint32_t i = 0; i <= kSteadyFrames; i++) tick();
+    CHECK(g_exec_count == 2 && !wcscmp(g_execs[1], L"ZoomCycle"));
+}
+
+const modkit::test::Case kCases[] = {
+    CASE(command_matching_respects_intercept_setting),
+    CASE(the_button_down_unzoomed_presses_at_once),
+    CASE(a_zoom_that_matches_the_button_is_settled),
+    CASE(a_release_waits_for_the_view_to_hold_still),
+    CASE(no_press_while_the_view_fades),
+    CASE(a_press_that_changed_nothing_is_sent_again_after_the_wait),
+    CASE(it_gives_up_after_the_last_press_until_the_button_changes),
+    CASE(a_zoom_dropped_while_held_is_restored),
+    CASE(a_player_holding_a_weapon_reads_its_zoom),
+    CASE(broken_chains_read_nothing),
+    CASE(the_lookups_find_each_field),
+    CASE(tick_forwards_args_and_return_value),
+    CASE(other_bindings_pass_through),
+    CASE(intercept_zoom_cycle_handles_plain_zoom_cycle_as_hold),
+    CASE(the_release_unzooms_once_the_view_holds_still),
+    CASE(a_late_zoom_after_release_is_undone),
+};
+
+}  // namespace
+
+int main(int argc, char **argv) { return modkit::test::run(kCases, argc, argv); }
