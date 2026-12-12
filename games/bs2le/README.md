@@ -1,7 +1,7 @@
-# ZoomHold: BioShock 2 (Legacy Edition)
+# Zoom Hold: BioShock 2 (Legacy Edition)
 
-ZoomHold for BioShock 2: Legacy Edition turns zoom into a hold rather than a toggle, for both mouse and controller.
-Version 0.1.0.
+Zoom Hold for BioShock 2: Legacy Edition makes zoom (aiming down sights) a hold instead of a toggle, for both mouse and
+controller. Version 1.0.0.
 
 - **Hold to zoom.** Watches the weapon's live zoom state each frame and sends `ZoomCycle` only when it disagrees with
   the button.
@@ -33,12 +33,24 @@ install a DLL. The differences are:
 
 - BioShock 2: Legacy Edition (`Build/Final/Bioshock2HD.exe`), on Windows or Linux through Proton. Tests check Steam
   builds 27295546 and 27329463.
-- An ASI loader in `Build/Final/`, beside `Bioshock2HD.exe`, such as Ultimate ASI Loader as `dinput8.dll`.
+- Ultimate ASI Loader (32-bit), bundled as `dinput8.dll` in the release zip.
 
 ## Install and remove
 
-With the game closed, copy `BS2LE_ZoomHold.asi` and `BS2LE_ZoomHold.ini` into `Build/Final/`, beside
-`Bioshock2HD.exe`. To remove it, delete `BS2LE_ZoomHold.asi`, `BS2LE_ZoomHold.ini` and `BS2LE_ZoomHold.log`.
+With the game closed, extract the zip into the game's folder (the folder containing `Build/Final/Bioshock2HD.exe`). It
+places `BS2LE_ZoomHold.asi`, `BS2LE_ZoomHold.ini`, and Ultimate ASI Loader (`dinput8.dll`) into `Build/Final/`.
+
+- **Already have an ASI loader?** If `Build/Final/` already has Ultimate ASI Loader (as `dinput8.dll` or another DLL
+  name), skip `dinput8.dll` and extract only `BS2LE_ZoomHold.asi` and `BS2LE_ZoomHold.ini` — one ASI loader loads all
+  `.asi` mods together.
+- **Already have a different `dinput8.dll`?** Only one file can use that name. If another mod already uses
+  `dinput8.dll`, rename the bundled `dinput8.dll` to another name Ultimate ASI Loader supports (such as `version.dll`
+  or `winmm.dll`) that isn't already in `Build/Final/`.
+- **SteamOS / Linux (Proton):** Add `WINEDLLOVERRIDES="dinput8=n,b" %command%` to the game's Steam Launch Options so
+  Proton loads the bundled `dinput8.dll` (replace `dinput8` if you renamed it).
+
+To remove it, delete `BS2LE_ZoomHold.asi`, `BS2LE_ZoomHold.ini`, and `BS2LE_ZoomHold.log` from `Build/Final/` (and
+`dinput8.dll` if no other `.asi` mod uses it).
 
 ## Settings
 
@@ -51,7 +63,7 @@ With the game closed, copy `BS2LE_ZoomHold.asi` and `BS2LE_ZoomHold.ini` into `B
 
 ## Tested with
 
-Version 0.1.0, on Steam build 27329463, loaded by Ultimate ASI Loader 10.1.2:
+Version 1.0.0, on Steam build 27329463, loaded by Ultimate ASI Loader 10.1.2:
 
 - Windows 11, with Right Mouse bound to `ZoomHold`.
 - SteamOS (Proton), with Left Trigger bound to `ZoomHold` in `User.ini`.

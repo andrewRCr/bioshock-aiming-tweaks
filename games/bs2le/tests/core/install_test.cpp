@@ -127,7 +127,7 @@ void install_detours_tick_and_runner_and_leaves_mouse_block_alone() {
     CHECK(torig[kTickMoved] == 0xe9 &&
           torig + kTickMoved + 5 + (int32_t)pe_image::rd32(torig + kTickMoved + 1) == t + kTickMoved);
 
-    // nothing changed outside tick and runner prologues, and mouse-read block is untouched
+    // nothing changed outside tick and runner prologues, and the mouse-read block is untouched
     const uint32_t at_tick = rva(img, t), at_runner = rva(img, r);
     size_t changed = 0, outside = 0;
     for (uint32_t i = 0; i < g_img.size; i++) {

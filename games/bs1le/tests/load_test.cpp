@@ -58,7 +58,7 @@ void a_program_without_the_games_code_is_refused() {
     if (!as_game()) return modkit::test::skip("run under a name the .asi takes for the game");
     char text[4096];
     CHECK(load_and_read_log(nullptr, text, sizeof text));
-    CHECK(strstr(text, "ZoomHold 0.1.0, for BioShock: Legacy Edition (modkit 0."));
+    CHECK(strstr(text, "ZoomHold 1.0.0, for BioShock: Legacy Edition (modkit 0."));
     CHECK(strstr(text, "the game's code isn't as the mod knows it (") && strstr(text, "); nothing changed"));
     if (!strstr(text, "isn't as the mod knows it")) printf("      log:\n%s\n", text);
 }

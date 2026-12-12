@@ -11,7 +11,7 @@
 
 namespace {
 
-constexpr const char *kVersion = "0.1.0";
+constexpr const char *kVersion = "1.0.0";
 
 HMODULE g_module;
 DWORD g_loaded_at;
