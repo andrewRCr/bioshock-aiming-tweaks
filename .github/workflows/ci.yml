@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: MIT
+
+# ci.yml: build BS1LE_ZoomHold and BS2LE_ZoomHold, run every test on Windows, and check the release zips on Linux
+#
+# the tests run without game executables: the executables stay out of the repository, so cases that read them are
+# skipped. the release job builds on Linux with the pinned llvm-mingw release, fetches the Ultimate ASI Loader v10.1.2
+# Win32 release the zips bundle, and release.py fails unless both DLLs and the loader match their sha256 and
+# THIRD-PARTY.md's notices match the toolchain's and the loader's.
+
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch llvm-mingw 20261117 (UCRT)
+        shell: pwsh
+        run: |
+          $zip = "llvm-mingw-20261117-ucrt-x86_64.zip"
+          Invoke-WebRequest "https://github.com/mstorsjo/llvm-mingw/releases/download/20261117/$zip" -OutFile $zip
+          $sha = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          $want = "4d002e330a0f703625aa5ccbc37e96f8f824413e163bfc7336774aabd2c3a412"
+          if ($sha -ne $want) { throw "unexpected sha256 $sha" }
+          tar -xf $zip -C "$env:RUNNER_TEMP"
+      - name: Build and test
+        shell: pwsh
+        run: python tests/run.py "$env:RUNNER_TEMP\llvm-mingw-20261117-ucrt-x86_64\bin\i686-w64-mingw32-clang++.exe"
+
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch llvm-mingw 20261117 (UCRT, Linux)
+        run: |
+          tar=llvm-mingw-20261117-ucrt-ubuntu-22.04-x86_64.tar.xz
+          curl -fsSLO "https://github.com/mstorsjo/llvm-mingw/releases/download/20261117/$tar"
+          echo "e7a15a49a2ea95e9f3d8a9d0cfabe5052a4b10fb4777cc54de5a8c27b64bb701  $tar" | sha256sum -c -
+          tar -xJf "$tar" -C "$RUNNER_TEMP"
+      - name: Fetch Ultimate ASI Loader v10.1.2 (32-bit, without its PDB)
+        run: |
+          zip=Ultimate-ASI-Loader-NoPDB.zip
+          url=https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases/download/v10.1.2
+          curl -fsSL -o "$RUNNER_TEMP/$zip" "$url/$zip"
+          echo "bdb9563b806f213c4d350a1445808f17c8e5aacfa84fa35603add5404571d425  $RUNNER_TEMP/$zip" | sha256sum -c -
+      - name: Build the release and check it
+        env:
+          CXX: ${{ runner.temp }}/llvm-mingw-20261117-ucrt-ubuntu-22.04-x86_64/bin/i686-w64-mingw32-clang++
+          LOADER: ${{ runner.temp }}/Ultimate-ASI-Loader-NoPDB.zip
+        run: python release.py "$CXX" "$RUNNER_TEMP/out" --loader "$LOADER" --no-tests
