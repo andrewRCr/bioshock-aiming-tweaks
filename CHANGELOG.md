@@ -2,9 +2,13 @@
 
 ## 1.1.0 (2026-12-12)
 
-- Renamed the project and mods from `ZoomHold` to `AimingTweaks` (`BS1LE_AimingTweaks.asi` and `BS2LE_AimingTweaks.asi`,
-  section `[AimingTweaks]`). If upgrading from `1.0.0`, delete the old `BS1LE_ZoomHold.*` / `BS2LE_ZoomHold.*` files
-  from `Build/Final/`.
+- **Renamed from `ZoomHold` to `AimingTweaks`** (`BS1LE_AimingTweaks.asi` and `BS2LE_AimingTweaks.asi`, config
+  section `[AimingTweaks]`) to reflect the expanded scope beyond hold-to-zoom.
+- **Upgrading from 1.0.0:** delete `BS1LE_ZoomHold.asi`, `BS1LE_ZoomHold.ini`, and `BS1LE_ZoomHold.log` (or
+  `BS2LE_ZoomHold.*` for BioShock 2) from `Build/Final/` before installing `1.1.0` so both versions are not loaded at
+  once. Copy any customized `.ini` values into the new `BS1LE_AimingTweaks.ini` / `BS2LE_AimingTweaks.ini` under
+  `[AimingTweaks]`. Your existing `dinput8.dll` (ASI loader), `User.ini` (`ZoomHold`) bindings, and Steam Input
+  settings do not need to be changed.
 - **BioShock: Legacy Edition:** added `HideZoomedReticle=1` (on by default) to work around a base-game HUD bug where
   interact prompts or other HUD updates can make the hip-fire crosshair reappear over iron sights on the Pistol and
   Machine Gun, while leaving the Crossbow, Research Camera, and cutscene reticle hides untouched.

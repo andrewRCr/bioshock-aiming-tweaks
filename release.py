@@ -29,7 +29,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 GAMES = {
     'bs1le': {
         'name': 'BS1LE_AimingTweaks',
-        'tested_dll': 'fd03c3d69277c78ecd19525a56fe149720a7f9d5b66b4bebb06316a998766e29',  # pending 1.1.0 smoke test
+        'tested_dll': 'e9fca8f515acdb03cb90735056dc01291a1c5f834f220beaf985f3420ea34615',
         'extract_note': (
             b"Extract everything here into BioShock Remastered's folder (the folder containing\r\n"
             b"Build\\Final\\BioshockHD.exe). If Build\\Final\\ already has an ASI loader, you can\r\n"
@@ -38,7 +38,7 @@ GAMES = {
     },
     'bs2le': {
         'name': 'BS2LE_AimingTweaks',
-        'tested_dll': 'e3894f9cd796953382cdee33345dc549fef38bc64f052f8c919308fc03a3ce6a',  # pending 1.1.0 smoke test
+        'tested_dll': '0eb427b633e60021935b54b5231b9dfe39a3c3a1991935427c7cf45a89eadbd4',
         'extract_note': (
             b"Extract everything here into BioShock 2 Remastered's folder (the folder containing\r\n"
             b"Build\\Final\\Bioshock2HD.exe). If Build\\Final\\ already has an ASI loader, you can\r\n"

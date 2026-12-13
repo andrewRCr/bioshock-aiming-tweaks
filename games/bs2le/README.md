@@ -50,7 +50,9 @@ places `BS2LE_AimingTweaks.asi`, `BS2LE_AimingTweaks.ini`, and Ultimate ASI Load
   `dinput8.dll`, rename the bundled `dinput8.dll` to another name Ultimate ASI Loader supports (such as `version.dll`
   or `winmm.dll`) that isn't already in `Build/Final/`.
 - **Upgrading from 1.0.0 (`BS2LE_ZoomHold`)?** Delete `BS2LE_ZoomHold.asi`, `BS2LE_ZoomHold.ini`, and
-  `BS2LE_ZoomHold.log` from `Build/Final/` before installing `BS2LE_AimingTweaks`.
+  `BS2LE_ZoomHold.log` from `Build/Final/` before installing `BS2LE_AimingTweaks` so both versions are not loaded at
+  once, and copy any custom settings into `BS2LE_AimingTweaks.ini`. Your existing `dinput8.dll`, `User.ini`
+  (`ZoomHold`) bindings, and Steam Input settings stay as they are.
 - **SteamOS / Linux (Proton):** Add `WINEDLLOVERRIDES="dinput8=n,b" %command%` to the game's Steam Launch Options so
   Proton loads the bundled `dinput8.dll` (replace `dinput8` if you renamed it).
 
@@ -69,10 +71,10 @@ To remove it, delete `BS2LE_AimingTweaks.asi`, `BS2LE_AimingTweaks.ini`, and `BS
 
 ## Tested with
 
-Version 1.0.0, on Steam build 27329463, loaded by Ultimate ASI Loader 10.1.2:
+Version 1.1.0, on Steam build 27329463, loaded by Ultimate ASI Loader 10.1.2:
 
-- Windows 11, with Right Mouse bound to `ZoomHold`.
-- SteamOS (Proton), with Left Trigger bound to `ZoomHold` in `User.ini`.
+- Windows 11, with Right Mouse bound to `ZoomHold` and `ReticleScale=60`.
+- SteamOS (Proton), with Left Trigger bound to `ZoomHold` in `User.ini` and `ReticleScale=60`.
 
 ## Build
 
