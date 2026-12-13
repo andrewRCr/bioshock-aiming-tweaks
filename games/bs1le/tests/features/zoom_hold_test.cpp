@@ -90,7 +90,14 @@ void the_lookups_find_fields_and_states() {
     char why[200] = "";
     CHECK(zoom_lookup(code(), &f, why, sizeof why));
     CHECK(f.pawn == kPawn && f.hands == kHands && f.holdable == kHoldable && f.desired_fov == kDesiredFov &&
-          f.default_fov == kDefaultFov);
+          f.default_fov == kDefaultFov && f.reticle_disabled == kReticleDisabled &&
+          f.reticle_disabled_mask == kReticleDisabledMask);
+    CHECK(f.shock_player == &g_shock_player_class && f.pistol == &g_pistol_class &&
+          f.machine_gun == &g_machine_gun_class && f.wrench == &g_wrench_class &&
+          f.research_camera == &g_research_camera_class && f.flash_gui == &g_flash_gui_class &&
+          f.flash_movie == &g_flash_movie_class);
+    CHECK(f.playing_movies == kPlayingMovies && f.flash_filename == kFlashFilename &&
+          f.flash_pc_filename == kFlashPcFilename && f.flash_movie_iface == kFlashMovieIface);
     CHECK(f.state_zooming_in == &g_state_zooming_in && f.state_zoomed_idling == &g_state_zoomed_idling &&
           f.state_zoomed_firing == &g_state_zoomed_firing &&
           f.state_post_zoomed_firing == &g_state_post_zoomed_firing &&
@@ -107,16 +114,17 @@ void tick() {
     CHECK(ret == g_tick_ret && g_tick_a1 == 1 && g_tick_a2 == 2);
 }
 
-void use(bool intercept_cycle) {
+void use(bool intercept_cycle, bool hide_reticle = true, int reticle_scale = 100) {
     if (g_execed)
         while (GetTickCount() - g_last_exec_at <= kLingerMs) Sleep(20);
     *zoom_runner_orig() = (void *)fake_runner;
     *zoom_tick_orig() = (void *)fake_tick;
-    zoom_use(code(), intercept_cycle);
+    *flash_display_orig() = (void *)fake_flash_display;
+    zoom_use(code(), intercept_cycle, hide_reticle, reticle_scale);
     reset_game();
     run(L"ZoomHold", 3);
     for (int i = 0; i <= (int)kSteadyFrames; i++) tick();
-    g_exec_count = g_passed_count = g_tick_calls = 0;
+    g_exec_count = g_passed_count = g_tick_calls = g_display_calls = g_flash_var_count = 0;
 }
 
 void tick_forwards_args_and_return_value() {
@@ -164,6 +172,189 @@ void release_during_zoom_in_waits_for_zoomed_and_steady() {
     CHECK(g_exec_count == 2 && !wcscmp(g_execs[1], L"ZoomCycle"));
 }
 
+void reticle_step_tracks_ownership_and_preserves_external_hide() {
+    ReticleState s{};
+    const int p1 = 1, p2 = 2;
+    CHECK(reticle_step(s, &p1, false, false) == ReticleAction::none);
+    CHECK(reticle_step(s, &p1, true, false) == ReticleAction::set && s.hid && s.pawn == &p1);
+    CHECK(reticle_step(s, &p1, true, true) == ReticleAction::none && s.hid);
+    // game script cleared the bit mid-zoom: re-set it
+    CHECK(reticle_step(s, &p1, true, false) == ReticleAction::set && s.hid);
+    CHECK(reticle_step(s, &p1, false, true) == ReticleAction::clear && !s.hid && !s.pawn);
+    CHECK(reticle_step(s, &p1, false, false) == ReticleAction::none);
+
+    // cutscene already hid the reticle: never take ownership or clear it on unzoom
+    CHECK(reticle_step(s, &p1, true, true) == ReticleAction::none && !s.hid);
+    CHECK(reticle_step(s, &p1, false, true) == ReticleAction::none && !s.hid);
+
+    // pawn change or null pawn drops ownership without clearing a stale pawn
+    CHECK(reticle_step(s, &p1, true, false) == ReticleAction::set && s.hid);
+    CHECK(reticle_step(s, &p2, false, true) == ReticleAction::none && !s.hid && !s.pawn);
+    CHECK(reticle_step(s, &p1, true, false) == ReticleAction::set && s.hid);
+    CHECK(reticle_step(s, nullptr, false, true) == ReticleAction::none && !s.hid && !s.pawn);
+}
+
+void tick_hides_reticle_for_pistol_and_machine_gun_without_runner() {
+    if (g_execed)
+        while (GetTickCount() - g_last_exec_at <= kLingerMs) Sleep(20);
+    *zoom_runner_orig() = (void *)fake_runner;
+    *zoom_tick_orig() = (void *)fake_tick;
+    zoom_use(code(), false, true);
+    reset_game();
+    // neighboring bits in the same word must survive untouched
+    const uint32_t neighbors = 0x15u;
+    put(g_pawn, kReticleDisabled, neighbors);
+
+    tick();
+    CHECK(get<uint32_t>(g_pawn, kReticleDisabled) == neighbors);
+
+    set_hands_state(&g_state_zooming_in);
+    tick();
+    CHECK(get<uint32_t>(g_pawn, kReticleDisabled) == (neighbors | kReticleDisabledMask));
+
+    set_hands_state(&g_state_zoomed_idling);
+    tick();
+    CHECK(get<uint32_t>(g_pawn, kReticleDisabled) == (neighbors | kReticleDisabledMask));
+
+    set_hands_state(&g_state_idling);
+    tick();
+    CHECK(get<uint32_t>(g_pawn, kReticleDisabled) == neighbors);
+
+    // MachineGun hides too, and switching to a non-weapon mid-zoom restores immediately
+    put(g_weapon, kClassAt, (const void *)&g_machine_gun_class);
+    set_hands_state(&g_state_zoomed_firing);
+    tick();
+    CHECK(get<uint32_t>(g_pawn, kReticleDisabled) == (neighbors | kReticleDisabledMask));
+
+    put(g_weapon, kClassAt, (const void *)&g_other_class);
+    tick();
+    CHECK(get<uint32_t>(g_pawn, kReticleDisabled) == neighbors);
+}
+
+void crossbow_cutscene_pawn_swap_and_setting_off_leave_reticle_alone() {
+    use(true, true);
+    // Crossbow keeps its reticle while zoomed
+    put(g_weapon, kClassAt, (const void *)&g_crossbow_class);
+    set_hands_state(&g_state_zoomed_idling);
+    tick();
+    CHECK((get<uint32_t>(g_pawn, kReticleDisabled) & kReticleDisabledMask) == 0);
+
+    // pre-existing cutscene bReticleDisabled stays set after zooming with Pistol
+    put(g_weapon, kClassAt, (const void *)&g_pistol_class);
+    put(g_pawn, kReticleDisabled, kReticleDisabledMask);
+    set_hands_state(&g_state_zoomed_idling);
+    tick();
+    CHECK((get<uint32_t>(g_pawn, kReticleDisabled) & kReticleDisabledMask) != 0);
+    set_hands_state(&g_state_idling);
+    tick();
+    CHECK((get<uint32_t>(g_pawn, kReticleDisabled) & kReticleDisabledMask) != 0);
+
+    // pawn swap while zoomed never writes back to the old pawn
+    put(g_pawn, kReticleDisabled, 0u);
+    set_hands_state(&g_state_zoomed_idling);
+    tick();
+    CHECK((get<uint32_t>(g_pawn, kReticleDisabled) & kReticleDisabledMask) != 0);
+    put(g_controller, kPawn, (const void *)&g_pawn2);
+    set_hands_state(&g_state_idling);
+    tick();
+    CHECK((get<uint32_t>(g_pawn, kReticleDisabled) & kReticleDisabledMask) != 0);
+    CHECK((get<uint32_t>(g_pawn2, kReticleDisabled) & kReticleDisabledMask) == 0);
+
+    // HideZoomedReticle=0 leaves bReticleDisabled untouched even on Pistol
+    use(true, false);
+    set_hands_state(&g_state_zoomed_idling);
+    tick();
+    CHECK((get<uint32_t>(g_pawn, kReticleDisabled) & kReticleDisabledMask) == 0);
+}
+
+void reticle_scale_clamping_and_hud_filename_matching() {
+    CHECK(clamp_reticle_scale(100) == 100);
+    CHECK(clamp_reticle_scale(0) == 100);
+    CHECK(clamp_reticle_scale(-5) == 100);
+    CHECK(clamp_reticle_scale(10) == 25);
+    CHECK(clamp_reticle_scale(65) == 65);
+    CHECK(clamp_reticle_scale(250) == 200);
+    CHECK(is_hud_movie_filename(L"..\\FlashMovies\\HUDPC.swf"));
+    CHECK(is_hud_movie_filename(L"HUD.swf"));
+    CHECK(is_hud_movie_filename(L"hudpc"));
+    CHECK(!is_hud_movie_filename(L"..\\FlashMovies\\HUDRadial.swf"));
+    CHECK(!is_hud_movie_filename(L"..\\FlashMovies\\PausePC.swf"));
+    CHECK(!is_hud_movie_filename(nullptr));
+}
+
+void flash_display_scales_ranged_weapons_and_skips_excluded_and_other_movies() {
+    use(true, false, 65);
+    // Pistol is equipped -> tick publishes HUDPC movie_interface and scale 65
+    tick();
+    // non-HUD movie (HUDRadial) must not receive set_variable
+    flash_display(&g_radial_movie_iface, nullptr);
+    CHECK(g_display_calls == 1 && g_flash_var_count == 0);
+
+    // HUDPC receives _xscale and _yscale = "65" on its root sprite_instance
+    flash_display(&g_hud_movie_iface, nullptr);
+    CHECK(g_display_calls == 2 && g_flash_var_count == 2);
+    CHECK(g_flash_vars[0].movie == &g_hud_root_sprite &&
+          !strcmp(g_flash_vars[0].path, "centerBox.ReticleHolder._xscale") && !strcmp(g_flash_vars[0].val, "65"));
+    CHECK(g_flash_vars[1].movie == &g_hud_root_sprite &&
+          !strcmp(g_flash_vars[1].path, "centerBox.ReticleHolder._yscale") && !strcmp(g_flash_vars[1].val, "65"));
+
+    // exhaust the initial 5-frame warmup retries, then verify steady frames make 0 set_variable calls
+    for (int i = 0; i < 6; i++) flash_display(&g_hud_movie_iface, nullptr);
+    const unsigned after_warmup = g_flash_var_count;
+    flash_display(&g_hud_movie_iface, nullptr);
+    CHECK(g_flash_var_count == after_warmup);
+
+    // switching to ResearchCamera restores scale to 100
+    put(g_weapon, kClassAt, (const void *)&g_research_camera_class);
+    tick();
+    flash_display(&g_hud_movie_iface, nullptr);
+    CHECK(g_flash_var_count == after_warmup + 2);
+    CHECK(!strcmp(g_flash_vars[after_warmup].val, "100") && !strcmp(g_flash_vars[after_warmup + 1].val, "100"));
+
+    // switching to Crossbow scales back to 65
+    put(g_weapon, kClassAt, (const void *)&g_crossbow_class);
+    tick();
+    flash_display(&g_hud_movie_iface, nullptr);
+    CHECK(g_flash_var_count == after_warmup + 4);
+    CHECK(!strcmp(g_flash_vars[after_warmup + 2].val, "65") && !strcmp(g_flash_vars[after_warmup + 3].val, "65"));
+
+    // Wrench and Plasmid (non-weapon) restore to 100
+    put(g_weapon, kClassAt, (const void *)&g_wrench_class);
+    tick();
+    flash_display(&g_hud_movie_iface, nullptr);
+    CHECK(g_flash_var_count == after_warmup + 6);
+    CHECK(!strcmp(g_flash_vars[after_warmup + 4].val, "100"));
+
+    put(g_weapon, kClassAt, (const void *)&g_pistol_class);
+    tick();
+    flash_display(&g_hud_movie_iface, nullptr);
+    CHECK(!strcmp(g_flash_vars[after_warmup + 6].val, "65"));
+
+    put(g_weapon, kClassAt, (const void *)&g_other_class);
+    tick();
+    flash_display(&g_hud_movie_iface, nullptr);
+    CHECK(!strcmp(g_flash_vars[after_warmup + 8].val, "100"));
+
+    // PCFilename="NoFileSpecified" must fall back to Filename="HUD.swf"
+    static const wchar_t kNoFile[] = L"NoFileSpecified";
+    static const wchar_t kHudFallback[] = L"..\\FlashMovies\\HUD.swf";
+    put(g_hud_movie_obj, kFlashPcFilename, (const void *)kNoFile);
+    put(g_hud_movie_obj, kFlashPcFilename + 4, (int32_t)(sizeof kNoFile / sizeof *kNoFile));
+    put(g_hud_movie_obj, kFlashFilename, (const void *)kHudFallback);
+    put(g_hud_movie_obj, kFlashFilename + 4, (int32_t)(sizeof kHudFallback / sizeof *kHudFallback));
+    put(g_weapon, kClassAt, (const void *)&g_pistol_class);
+    tick();
+    flash_display(&g_hud_movie_iface, nullptr);
+    CHECK(!strcmp(g_flash_vars[after_warmup + 10].val, "65"));
+
+    // if viewport + viewport_flash_gui is null, StaticFindObject(FlashMovie, -1, L"HUD", 0) still finds HUD
+    put(g_viewport, kViewportFlashGui, (const void *)nullptr);
+    put(g_weapon, kClassAt, (const void *)&g_wrench_class);
+    tick();
+    flash_display(&g_hud_movie_iface, nullptr);
+    CHECK(!strcmp(g_flash_vars[after_warmup + 12].val, "100"));
+}
+
 const modkit::test::Case kCases[] = {
     CASE(command_matching_respects_intercept_setting),
     CASE(the_button_down_unzoomed_presses_at_once),
@@ -175,6 +366,11 @@ const modkit::test::Case kCases[] = {
     CASE(other_bindings_pass_through),
     CASE(intercept_zoom_cycle_handles_plain_zoom_cycle_as_hold),
     CASE(release_during_zoom_in_waits_for_zoomed_and_steady),
+    CASE(reticle_step_tracks_ownership_and_preserves_external_hide),
+    CASE(tick_hides_reticle_for_pistol_and_machine_gun_without_runner),
+    CASE(crossbow_cutscene_pawn_swap_and_setting_off_leave_reticle_alone),
+    CASE(reticle_scale_clamping_and_hud_filename_matching),
+    CASE(flash_display_scales_ranged_weapons_and_skips_excluded_and_other_movies),
 };
 
 }  // namespace

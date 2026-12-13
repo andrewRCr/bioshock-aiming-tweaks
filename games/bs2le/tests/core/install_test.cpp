@@ -48,10 +48,10 @@ uint32_t rva(const uint8_t *img, uintptr_t p) { return (uint32_t)(p - (uintptr_t
 
 struct Expected {
     uint32_t timestamp;
-    uint32_t tick, runner, find_class, find_field, log_global;
+    uint32_t tick, runner, flash_display, flash_set_var, find_class, find_field, log_global;
 };
-constexpr Expected kExpected[] = {{0x6b187876, 0xc42c50, 0x69cf60, 0x19dd, 0x5696, 0x19605a4},
-                                  {0x6b1c6936, 0xc42c50, 0x69cf60, 0x19dd, 0x5696, 0x19605a4}};
+constexpr Expected kExpected[] = {{0x6b187876, 0xc42c50, 0x69cf60, 0xba5660, 0xbb0ab0, 0x19dd, 0x5696, 0x19605a4},
+                                  {0x6b1c6936, 0xc42c50, 0x69cf60, 0xba5660, 0xbb0ab0, 0x19dd, 0x5696, 0x19605a4}};
 
 // mouse-read block in these builds: must stay untouched
 constexpr uint32_t kMouseBlockRva = 0xc43e24;
@@ -87,7 +87,7 @@ void the_zoom_code_is_found_and_checks_out() {
     CHECK(found_zoom(img, &z));
     const ZoomCode &c = z.code;
     CHECK(c.viewport == 0x690 && c.action == 0x698 && c.viewport_actor == 0x48 && c.viewport_exec == 0x44 &&
-          c.exec_slot == 4);
+          c.viewport_flash_gui == 0x7c && c.flash_root_sprite == 0x0c && c.exec_slot == 4);
     CHECK(c.field_offset == 0x74 && c.object_class == 0x30 && c.child_of_slot == 0x12c);
     const Expected *e = nullptr;
     for (const Expected &x : kExpected)
@@ -95,6 +95,7 @@ void the_zoom_code_is_found_and_checks_out() {
     if (!e) return modkit::test::skip("a build game.h doesn't list");
     CHECK(rva(img, z.tick) == e->tick);
     CHECK(rva(img, z.runner) == e->runner);
+    CHECK(rva(img, z.flash_display) == e->flash_display && rva(img, c.flash_set_var) == e->flash_set_var);
     CHECK(rva(img, c.find_class) == e->find_class && rva(img, c.find_field) == e->find_field);
     CHECK(rva(img, c.log_global) == e->log_global);
 }
@@ -140,6 +141,36 @@ void install_detours_tick_and_runner_and_leaves_mouse_block_alone() {
     CHECK(!memcmp(img + kMouseBlockRva, g_before + kMouseBlockRva, kMouseBlockSize));
 }
 
+void install_with_reticle_scale_also_detours_flash_display() {
+    uint8_t *img = fresh();
+    if (!img) return;
+    ZoomFound z;
+    CHECK(found_zoom(img, &z));
+    const Installed in = install(img, true, 65);
+    CHECK(in.found && in.installed && in.reticle_scale == 65);
+
+    const uint8_t *d = z.flash_display;
+    const uint8_t *dstub = d + 5 + (int32_t)pe_image::rd32(d + 1);
+    CHECK(d[0] == 0xe9 && dstub[0] == 0xe9 &&
+          dstub + 5 + (int32_t)pe_image::rd32(dstub + 1) == (const uint8_t *)flash_display);
+    const uint8_t *dorig = (const uint8_t *)*flash_display_orig();
+    CHECK(!memcmp(dorig, g_before + rva(img, d), kFlashDisplayMoved));
+    CHECK(dorig[kFlashDisplayMoved] == 0xe9 &&
+          dorig + kFlashDisplayMoved + 5 + (int32_t)pe_image::rd32(dorig + kFlashDisplayMoved + 1) ==
+              d + kFlashDisplayMoved);
+
+    const uint32_t at_tick = rva(img, z.tick), at_runner = rva(img, z.runner), at_disp = rva(img, d);
+    size_t changed = 0, outside = 0;
+    for (uint32_t i = 0; i < g_img.size; i++) {
+        if (img[i] == g_before[i]) continue;
+        changed++;
+        outside += (i < at_tick || i >= at_tick + kTickMoved) &&
+                   (i < at_runner || i >= at_runner + kRunnerMoved) &&
+                   (i < at_disp || i >= at_disp + kFlashDisplayMoved);
+    }
+    CHECK(changed > 0 && outside == 0);
+}
+
 void a_second_install_refuses_and_changes_nothing() {
     uint8_t *img = fresh();
     if (!img) return;
@@ -163,6 +194,15 @@ void a_changed_runner_refuses() {
     CHECK(found_zoom(img, &z));
     z.runner[0x30] ^= 0x10;
     refuses(img, "the command runner has changed", "a changed runner refuses");
+}
+
+void a_changed_flash_set_var_refuses() {
+    uint8_t *img = fresh();
+    if (!img) return;
+    ZoomFound z;
+    CHECK(found_zoom(img, &z));
+    ((uint8_t *)z.code.flash_set_var)[0x40] ^= 0x10;
+    refuses(img, "Flash set_variable has changed", "a changed Flash set_variable refuses");
 }
 
 void a_duplicate_anchor_refuses() {
@@ -217,9 +257,11 @@ const modkit::test::Case kCases[] = {
     CASE(the_copy_is_moved_and_relocated),
     CASE(the_zoom_code_is_found_and_checks_out),
     CASE(install_detours_tick_and_runner_and_leaves_mouse_block_alone),
+    CASE(install_with_reticle_scale_also_detours_flash_display),
     CASE(a_second_install_refuses_and_changes_nothing),
     CASE(a_changed_tick_refuses),
     CASE(a_changed_runner_refuses),
+    CASE(a_changed_flash_set_var_refuses),
     CASE(a_duplicate_anchor_refuses),
     CASE(a_log_outside_the_data_refuses),
     CASE(another_timestamp_alone_still_installs),

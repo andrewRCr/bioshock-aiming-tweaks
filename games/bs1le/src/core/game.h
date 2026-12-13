@@ -108,6 +108,18 @@ inline constexpr uint16_t kFieldMasked[] = {0x0d, 0x1e, 0x2c};
 /// a field's offset within its object, in the field (a byte in the function)
 inline constexpr uint32_t kFieldOffset = 0x24;
 
+/// the script's bool-variable opcode, which reads a UBoolProperty's BitMask: the whole function
+inline constexpr const char *kBoolVarAnchor =
+    "55 8b ec 83 e4 f8 51 53 56 8b 75 08 57 8b f9 6a 00 8b 46 0c 56 8a 10 40 89 46 0c 8b 18 0f b6 c2";
+/// its length, hashed whole
+inline constexpr uint32_t kBoolVarLength = 0x76;
+/// its hash
+inline constexpr uint64_t kBoolVarHash = 0x8ed9d0aef57b6d47;
+/// the groups its hash leaves out: the globals it reads and writes
+inline constexpr uint16_t kBoolVarMasked[] = {0x23, 0x2a, 0x37, 0x3d, 0x47};
+/// a UBoolProperty's BitMask offset within the field (4 bytes in the function)
+inline constexpr uint32_t kBoolBitMask = 0x51;
+
 /// the script's GetStateName, which reads an object's StateFrame and its active StateNode: the whole function
 inline constexpr const char *kStateAnchor =
     "55 8b ec 8b 45 08 ff 40 0c 8b 49 ?? 85 c9 74 ?? 8b 49 ?? 85 c9 74 ?? 8b 45 0c 8b 51 ?? 8b 49 ?? 89 08 89 50 04 "
@@ -132,5 +144,46 @@ inline constexpr const char *kChildOfAnchor =
     "ff 46 0c 8b 45 08 5e 85 c0 74 ?? 8b 4d fc 85 c9 74 ?? 50 8b 01 ff 90 ?? ?? ?? ?? 8b 4d 0c 89 01";
 /// a class's IsChildOf (thiscall: the parent class), as a byte offset into its table (4 bytes in the anchor)
 inline constexpr uint32_t kChildOfSlot = 0x17;
+
+/// ALevelInfo::execGetFlashGUIController (0x10cafd90): walks Level -> Engine -> Client -> Viewports[0] -> FlashGUI
+inline constexpr const char *kFlashGuiAnchor =
+    "85 c0 74 16 39 50 48 74 11 8b 40 44 8b 00 85 c0 74 08 8b 40 7c 85 c0 0f 45 d0 8b 45 0c 89 10 5d c2 08 00";
+/// where the anchor starts in execGetFlashGUIController
+inline constexpr uint32_t kFlashGuiAnchorAt = 0x1f;
+/// its length, hashed whole
+inline constexpr uint32_t kFlashGuiLength = 0x42;
+/// its hash
+inline constexpr uint64_t kFlashGuiHash = 0x8b234e4da3f2a3ee;
+/// the viewport's UFlashGUIController pointer (a byte in the function)
+inline constexpr uint32_t kViewportFlashGui = 0x33;
+
+/// gameswf::movie_root::display prologue (0x110d7bf0, thiscall, ret): runs on the Flash thread right before drawing
+inline constexpr const char *kFlashDisplayAnchor =
+    "55 8b ec 51 56 8b f1 8b 4e 0c 8b 01 8b 50 70 81 fa ?? ?? ?? ?? 0f 85 c2 00 00 00 80 79 6e 00 "
+    "0f 84 a3 00 00 00 8b 40 68 89 45 fc 3d ?? ?? ?? ??";
+/// the prologue block checked by hash (0x48 bytes, stopping before the renderer begin_display call)
+inline constexpr uint32_t kFlashDisplayLength = 0x48;
+/// the prologue block's hash, with relocated addresses masked
+inline constexpr uint64_t kFlashDisplayHash = 0x2df3dc41d3266eea;
+/// the 4-byte relocated addresses in the prologue: default get_visible, get_background_alpha, and zero float constant
+inline constexpr uint16_t kFlashDisplayMasked[] = {0x11, 0x2c, 0x3e};
+/// the first instructions the detour moves: push ebp; mov ebp,esp; push ecx; push esi; mov esi,ecx; mov ecx,[esi+0xc];
+/// mov eax,[ecx] (no PC-relative operands)
+inline constexpr uint32_t kFlashDisplayMoved = 12;
+/// movie_root's root sprite_instance pointer offset (a byte in the prologue)
+inline constexpr uint32_t kFlashRootSprite = 9;
+
+/// gameswf::movie_root::set_variable(const char*, const char*) (0x110de980, thiscall, ret 8)
+inline constexpr const char *kFlashSetVarAnchor =
+    "ff 75 0c c6 45 fc 01 8d 4d c0 c7 45 bc 03 00 00 00 e8 ?? ?? ?? ?? d9 ee dd 5d d0 8d 45 e8 c6 45 fc 02 "
+    "50 8d 45 bc 50 8d 45 d8 50 8d 8f b8 00 00";
+/// where the anchor starts in set_variable
+inline constexpr uint32_t kFlashSetVarAnchorAt = 0x8d;
+/// its length, hashed whole
+inline constexpr uint32_t kFlashSetVarLength = 0xf5;
+/// its hash
+inline constexpr uint64_t kFlashSetVarHash = 0x494194b91f0ccf0d;
+/// the groups its hash leaves out: SEH handler, error strings and calls out of it
+inline constexpr uint16_t kFlashSetVarMasked[] = {0x0c, 0x26, 0x2b, 0x4b, 0x50, 0x89, 0x9f, 0xbf, 0xc7, 0xcf, 0xe0};
 
 }  // namespace bs1le

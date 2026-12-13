@@ -43,7 +43,9 @@ inline int __fastcall fake_child_of(const void *cls, void *, const void *parent)
 
 inline void *g_class_table[0x200 / 4];
 inline Obj g_meta, g_object, g_actor_class, g_controller_class, g_player_controller_class, g_pawn_class,
-    g_shock_pawn_class, g_hands_class, g_holdable_class, g_weapon_class, g_other_class;
+    g_shock_pawn_class, g_hands_class, g_holdable_class, g_weapon_class, g_melee_weapon_class, g_drill_class,
+    g_research_video_camera_class, g_research_camera_class, g_other_class, g_flash_gui_class, g_flash_movie_class;
+inline Obj g_flash_gui, g_hud_movie_obj, g_radial_movie_obj;
 
 struct Field {
     const Obj *cls;
@@ -55,10 +57,16 @@ inline Field g_fields[] = {{&g_controller_class, L"Pawn", {}},
                            {&g_hands_class, L"CurrentHoldable", {}},
                            {&g_weapon_class, L"CurrentZoomLevel", {}},
                            {&g_player_controller_class, L"DesiredFOV", {}},
-                           {&g_player_controller_class, L"DefaultFOV", {}}};
+                           {&g_player_controller_class, L"DefaultFOV", {}},
+                           {&g_flash_gui_class, L"PlayingMovies", {}},
+                           {&g_flash_movie_class, L"Filename", {}},
+                           {&g_flash_movie_class, L"PCFilename", {}},
+                           {&g_flash_movie_class, L"movie_interface", {}}};
 constexpr uint32_t kPawn = 0x50, kHands = 0x54, kHoldable = 0x58, kZoomLevel = 0x5c, kDesiredFov = 0x60,
-                   kDefaultFov = 0x64;
-constexpr uint32_t kFieldAts[] = {kPawn, kHands, kHoldable, kZoomLevel, kDesiredFov, kDefaultFov};
+                   kDefaultFov = 0x64, kPlayingMovies = 0x80, kFlashFilename = 0x90, kFlashPcFilename = 0xa0,
+                   kFlashMovieIface = 0xb0;
+constexpr uint32_t kFieldAts[] = {kPawn,      kHands,         kHoldable,       kZoomLevel,       kDesiredFov,
+                                  kDefaultFov, kPlayingMovies, kFlashFilename, kFlashPcFilename, kFlashMovieIface};
 
 struct Named {
     const wchar_t *name;
@@ -68,7 +76,12 @@ inline const Named kClasses[] = {{L"Controller", &g_controller_class},
                                  {L"PlayerController", &g_player_controller_class},
                                  {L"ShockPawn", &g_shock_pawn_class},
                                  {L"Hands", &g_hands_class},
-                                 {L"PlayerWeapon", &g_weapon_class}};
+                                 {L"PlayerWeapon", &g_weapon_class},
+                                 {L"PlayerMeleeWeapon", &g_melee_weapon_class},
+                                 {L"ResearchVideoCamera", &g_research_video_camera_class},
+                                 {L"ResearchCamera", &g_research_camera_class},
+                                 {L"FlashGUIController", &g_flash_gui_class},
+                                 {L"FlashMovie", &g_flash_movie_class}};
 
 inline const void *__cdecl fake_find_class(int package, const wchar_t *name, int) {
     if (package != -1) return nullptr;
@@ -84,8 +97,14 @@ inline const void *__cdecl fake_find_field(const void *cls, const wchar_t *name)
 }
 
 inline Obj g_controller, g_pawn, g_hands, g_weapon;
+inline const void *g_playing_movies[2];
+inline Obj g_hud_movie_iface, g_radial_movie_iface;
+inline int g_hud_root_sprite, g_radial_root_sprite;
+inline const wchar_t kHudPcName[] = L"..\\FlashMovies\\HUDPC.swf";
+inline const wchar_t kRadialName[] = L"..\\FlashMovies\\HUDRadial.swf";
 
-constexpr uint32_t kViewport = 0x10, kAction = 0x14, kViewportActor = 0x48, kViewportExec = 0x44, kExecSlot = 4;
+constexpr uint32_t kViewport = 0x10, kAction = 0x14, kViewportActor = 0x48, kViewportExec = 0x44,
+                   kViewportFlashGui = 0x7c, kFlashRootSprite = 0x0c, kExecSlot = 4;
 inline Obj g_input, g_viewport;
 inline void *g_exec_table[4];
 inline void *g_log_device = &g_log_device;
@@ -97,6 +116,25 @@ inline wchar_t g_passed[32][32];
 inline unsigned g_passed_count;
 inline unsigned g_tick_calls;
 inline uint32_t g_tick_a1, g_tick_a2, g_tick_ret = 0x12345678;
+inline unsigned g_display_calls;
+struct FlashVarCall {
+    void *sprite;
+    char path[64];
+    char val[16];
+};
+inline FlashVarCall g_flash_vars[64];
+inline unsigned g_flash_var_count;
+
+inline void __fastcall fake_flash_display(void *, void *) { g_display_calls++; }
+
+inline void __fastcall fake_flash_set_var(void *sprite, void *, const char *path, const char *val) {
+    if (g_flash_var_count < 64) {
+        g_flash_vars[g_flash_var_count].sprite = sprite;
+        strncpy(g_flash_vars[g_flash_var_count].path, path, 63);
+        strncpy(g_flash_vars[g_flash_var_count].val, val, 15);
+        g_flash_var_count++;
+    }
+}
 
 inline int __fastcall fake_exec(void *self, void *, const wchar_t *cmd, void *ar) {
     if (self == g_viewport.b + kViewportExec && ar == g_log_device && g_exec_count < 32)
@@ -122,10 +160,13 @@ inline ZoomCode code() {
     c.find_class = (uintptr_t)fake_find_class;
     c.find_field = (uintptr_t)fake_find_field;
     c.log_global = (uintptr_t)&g_log_device;
+    c.flash_set_var = (uintptr_t)fake_flash_set_var;
     c.viewport = kViewport;
     c.action = kAction;
     c.viewport_actor = kViewportActor;
     c.viewport_exec = kViewportExec;
+    c.viewport_flash_gui = kViewportFlashGui;
+    c.flash_root_sprite = kFlashRootSprite;
     c.exec_slot = kExecSlot;
     c.field_offset = kFieldOffsetAt;
     c.object_class = kClassAt;
@@ -152,7 +193,13 @@ inline void reset_game() {
     make_class(g_hands_class, &g_actor_class);
     make_class(g_holdable_class, &g_actor_class);
     make_class(g_weapon_class, &g_holdable_class);
+    make_class(g_melee_weapon_class, &g_weapon_class);
+    make_class(g_drill_class, &g_melee_weapon_class);
+    make_class(g_research_video_camera_class, &g_weapon_class);
+    make_class(g_research_camera_class, &g_weapon_class);
     make_class(g_other_class, &g_holdable_class);
+    make_class(g_flash_gui_class, &g_object);
+    make_class(g_flash_movie_class, &g_object);
     for (size_t i = 0; i < sizeof g_fields / sizeof *g_fields; i++) {
         g_fields[i].field = {};
         put(g_fields[i].field, kFieldOffsetAt, kFieldAts[i]);
@@ -171,9 +218,27 @@ inline void reset_game() {
     g_input = g_viewport = {};
     put(g_input, kViewport, (const void *)&g_viewport);
     put(g_viewport, kViewportActor, (const void *)&g_controller);
+    put(g_viewport, kViewportFlashGui, (const void *)&g_flash_gui);
     g_exec_table[kExecSlot / 4] = (void *)fake_exec;
     put(g_viewport, kViewportExec, (const void *)g_exec_table);
-    g_exec_count = g_passed_count = g_tick_calls = 0;
+    g_flash_gui = g_hud_movie_obj = g_radial_movie_obj = {};
+    put(g_flash_gui, kClassAt, (const void *)&g_flash_gui_class);
+    g_playing_movies[0] = &g_radial_movie_obj;
+    g_playing_movies[1] = &g_hud_movie_obj;
+    put(g_flash_gui, kPlayingMovies, (const void *)g_playing_movies);
+    put(g_flash_gui, kPlayingMovies + 4, (int32_t)2);
+    g_hud_movie_iface = g_radial_movie_iface = {};
+    put(g_hud_movie_iface, kFlashRootSprite, (void *)&g_hud_root_sprite);
+    put(g_radial_movie_iface, kFlashRootSprite, (void *)&g_radial_root_sprite);
+    put(g_radial_movie_obj, kClassAt, (const void *)&g_flash_movie_class);
+    put(g_radial_movie_obj, kFlashPcFilename, (const void *)kRadialName);
+    put(g_radial_movie_obj, kFlashPcFilename + 4, (int32_t)(sizeof kRadialName / sizeof *kRadialName));
+    put(g_radial_movie_obj, kFlashMovieIface, (void *)&g_radial_movie_iface);
+    put(g_hud_movie_obj, kClassAt, (const void *)&g_flash_movie_class);
+    put(g_hud_movie_obj, kFlashPcFilename, (const void *)kHudPcName);
+    put(g_hud_movie_obj, kFlashPcFilename + 4, (int32_t)(sizeof kHudPcName / sizeof *kHudPcName));
+    put(g_hud_movie_obj, kFlashMovieIface, (void *)&g_hud_movie_iface);
+    g_exec_count = g_passed_count = g_tick_calls = g_display_calls = g_flash_var_count = 0;
 }
 
 inline ZoomFields fields() {

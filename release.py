@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 
-# release.py: build the BS1LE_ZoomHold and BS2LE_ZoomHold release zips
+# release.py: build the BS1LE_AimingTweaks and BS2LE_AimingTweaks release zips
 #
 #   release.py <i686-w64-mingw32-clang++> <out dir> --loader <loader zip> [--wine <wine>]
 #              [--bs1le-exe <exe> ...] [--bs2le-exe <exe> ...]
@@ -12,7 +12,7 @@
 # 20261117 UCRT builds the same source to the same bytes), that the loader zip and its dinput8.dll match the pinned
 # Ultimate ASI Loader v10.1.2 Win32 release, that THIRD-PARTY.md's notices match the toolchain's copies and the loader's
 # license word for word, and that each game's README names this version under Tested with. writes
-# <out>/BS1LE_ZoomHold_<version>.zip and <out>/BS2LE_ZoomHold_<version>.zip, mirroring each game's folder from its root
+# <out>/BS1LE_AimingTweaks_<version>.zip and <out>/BS2LE_AimingTweaks_<version>.zip, mirroring each game's folder from its root
 # (Build/Final/...) with EXTRACT_TO_GAME_FOLDER.txt at the zip's root, and reads each zip back. standard library only.
 
 import hashlib
@@ -28,8 +28,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 GAMES = {
     'bs1le': {
-        'name': 'BS1LE_ZoomHold',
-        'tested_dll': 'fd03c3d69277c78ecd19525a56fe149720a7f9d5b66b4bebb06316a998766e29',  # 1.0.0
+        'name': 'BS1LE_AimingTweaks',
+        'tested_dll': 'fd03c3d69277c78ecd19525a56fe149720a7f9d5b66b4bebb06316a998766e29',  # pending 1.1.0 smoke test
         'extract_note': (
             b"Extract everything here into BioShock Remastered's folder (the folder containing\r\n"
             b"Build\\Final\\BioshockHD.exe). If Build\\Final\\ already has an ASI loader, you can\r\n"
@@ -37,8 +37,8 @@ GAMES = {
         ),
     },
     'bs2le': {
-        'name': 'BS2LE_ZoomHold',
-        'tested_dll': 'e3894f9cd796953382cdee33345dc549fef38bc64f052f8c919308fc03a3ce6a',  # 1.0.0
+        'name': 'BS2LE_AimingTweaks',
+        'tested_dll': 'e3894f9cd796953382cdee33345dc549fef38bc64f052f8c919308fc03a3ce6a',  # pending 1.1.0 smoke test
         'extract_note': (
             b"Extract everything here into BioShock 2 Remastered's folder (the folder containing\r\n"
             b"Build\\Final\\Bioshock2HD.exe). If Build\\Final\\ already has an ASI loader, you can\r\n"
@@ -178,9 +178,6 @@ def main():
     toolchain = os.path.dirname(os.path.dirname(os.path.abspath(cxx)))
 
     versions = {slug: game_version(slug) for slug in GAMES}
-    if len(set(versions.values())) != 1:
-        sys.exit(f'game versions differ: {versions}')
-    ver = next(iter(versions.values()))
 
     if rest == ['--no-tests']:
         if subprocess.run([sys.executable, '-I', os.path.join(HERE, 'build.py'), cxx]).returncode:
@@ -201,6 +198,7 @@ def main():
     built = {}
     for slug, info in GAMES.items():
         name = info['name']
+        ver = versions[slug]
         game_dir = os.path.join(HERE, 'games', slug)
         dll = read(game_dir, 'build', f'{name}.asi', mode='rb')
         ini = read(game_dir, f'{name}.ini', mode='rb')
@@ -220,6 +218,7 @@ def main():
     os.makedirs(out, exist_ok=True)
     for slug, info in GAMES.items():
         name = info['name']
+        ver = versions[slug]
         dll, ini, md = built[slug]
         members = {
             'EXTRACT_TO_GAME_FOLDER.txt': info['extract_note'],

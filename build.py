@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 
-# build.py: build BS1LE_ZoomHold.asi and BS2LE_ZoomHold.asi
+# build.py: build BS1LE_AimingTweaks.asi and BS2LE_AimingTweaks.asi
 #
 #   build.py <i686-w64-mingw32-clang++> [--game bs1le|bs2le]
 #
@@ -17,8 +17,8 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GAMES = {
-    'bs1le': 'BS1LE_ZoomHold',
-    'bs2le': 'BS2LE_ZoomHold',
+    'bs1le': 'BS1LE_AimingTweaks',
+    'bs2le': 'BS2LE_AimingTweaks',
 }
 FLAGS = [
     '-std=c++20', '-O2', '-fno-exceptions', '-fno-rtti', '-Wall', '-Wextra', '-Wdocumentation', '-Werror',

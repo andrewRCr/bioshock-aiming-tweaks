@@ -15,9 +15,10 @@ bool is_game(const wchar_t *exe_path);
 
 /// the zoom hold's code as find_zoom found it
 struct ZoomFound {
-    uint8_t *tick;    ///< the per-frame input poll, which the zoom hold detours
-    uint8_t *runner;  ///< the command runner, which the zoom hold detours
-    ZoomCode code;    ///< what the zoom hold calls and reads
+    uint8_t *tick;           ///< the per-frame input poll, which the zoom hold detours
+    uint8_t *runner;         ///< the command runner, which the zoom hold detours
+    uint8_t *flash_display;  ///< gameswf::movie_root::display, detoured only when ReticleScale != 100
+    ZoomCode code;           ///< what the zoom hold calls and reads
 };
 
 /// find the zoom hold's code in the image at base: each piece by its anchor, the input poll, runner and field opcode
@@ -30,15 +31,17 @@ bool find_zoom(const uint8_t *base, ZoomFound *out, char *why, size_t n);
 struct Installed {
     uint32_t timestamp;        ///< the image's PE timestamp
     bool found;                ///< find_zoom found and verified every piece
-    bool installed;            ///< both detours are in place and active
+    bool installed;            ///< all needed detours are in place and active
     bool intercept_zoom_cycle; ///< ZoomCycle bindings are intercepted as holds too
+    int reticle_scale;         ///< weapon crosshair scale in percent (100 = vanilla, off)
     uint32_t find_ms;          ///< how long finding it took, in milliseconds
     char why[160];             ///< why not, if !installed
 };
 
-/// find and verify the game's code in base, then detour the input poll and command runner
+/// find and verify the game's code in base, then detour the input poll and command runner (and Flash display if scaled)
 /// @param intercept_zoom_cycle also treat bindings of ZoomCycle as holds
-Installed install(uint8_t *base, bool intercept_zoom_cycle);
+/// @param reticle_scale weapon crosshair scale in percent (100 leaves reticles untouched)
+Installed install(uint8_t *base, bool intercept_zoom_cycle, int reticle_scale = 100);
 
 /// write install's outcome to the log
 void log_installed(const Installed &in);

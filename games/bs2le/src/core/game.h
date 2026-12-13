@@ -118,4 +118,44 @@ inline constexpr const char *kChildOfAnchor =
 /// a class's IsChildOf (thiscall: the parent class), as a byte offset into its table (4 bytes in the anchor)
 inline constexpr uint32_t kChildOfSlot = 0x17;
 
+/// ALevelInfo::execGetFlashGUIController (0x10ce0b50): walks Level -> Engine -> Client -> Viewports[0] -> FlashGUI
+inline constexpr const char *kFlashGuiAnchor =
+    "85 c0 74 16 39 50 48 74 11 8b 40 44 8b 00 85 c0 74 08 8b 40 7c 85 c0 0f 45 d0 8b 45 0c 89 10 5d c2 08 00";
+/// where the anchor starts in execGetFlashGUIController
+inline constexpr uint32_t kFlashGuiAnchorAt = 0x1f;
+/// its length, hashed whole
+inline constexpr uint32_t kFlashGuiLength = 0x42;
+/// its hash
+inline constexpr uint64_t kFlashGuiHash = 0x693b4ce75ed60d63;
+/// the viewport's UFlashGUIController pointer (a byte in the function)
+inline constexpr uint32_t kViewportFlashGui = 0x33;
+
+/// gameswf::movie_root::display prologue (0x114a5660, thiscall, ret): runs on the Flash thread right before drawing
+inline constexpr const char *kFlashDisplayAnchor =
+    "55 8b ec 51 56 8b f1 8b 4e 0c 8b 01 8b 40 70 ff d0 84 c0 74 77 8b 46 08 83 ec 10 "
+    "d9 80 84 00 00 00 d9 80 80 00 00 00 d9 40 7c d8 48 74 d8 c2 d9";
+/// the prologue block checked by hash (0x50 bytes)
+inline constexpr uint32_t kFlashDisplayLength = 0x50;
+/// the prologue block's hash
+inline constexpr uint64_t kFlashDisplayHash = 0x9dbabd8a947c4cd9;
+/// the first instructions the detour moves: push ebp; mov ebp,esp; push ecx; push esi; mov esi,ecx; mov ecx,[esi+0xc];
+/// mov eax,[ecx] (no PC-relative operands)
+inline constexpr uint32_t kFlashDisplayMoved = 12;
+/// movie_root's root sprite_instance pointer offset (a byte in the prologue)
+inline constexpr uint32_t kFlashRootSprite = 9;
+
+/// gameswf::sprite_instance::set_variable(const char*, const char*) (0x114b0ab0, thiscall, ret 8)
+inline constexpr const char *kFlashSetVarAnchor =
+    "56 8d 4d c0 c6 45 fc 01 c7 45 bc 03 00 00 00 e8 ?? ?? ?? ?? d9 ee dd 5d d0 8d 45 e8 c6 45 fc 02 "
+    "50 8d 45 bc 50 8d 45 d8 50 8d 8f bc 00 00 00 e8";
+/// where the anchor starts in set_variable
+inline constexpr uint32_t kFlashSetVarAnchorAt = 0x90;
+/// its length, hashed whole
+inline constexpr uint32_t kFlashSetVarLength = 0x13a;
+/// its hash
+inline constexpr uint64_t kFlashSetVarHash = 0x4f369defe7740034;
+/// the groups its hash leaves out: SEH handler, error strings, allocator global and calls out of it
+inline constexpr uint16_t kFlashSetVarMasked[] = {0x0c, 0x26, 0x2b, 0x4d, 0x52, 0x8c, 0xa0, 0xc0, 0xcc,
+                                                  0xdc, 0xe8, 0xee, 0xf6, 0x104, 0x110, 0x116, 0x11e, 0x124};
+
 }  // namespace bs2le

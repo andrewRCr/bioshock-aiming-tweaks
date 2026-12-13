@@ -1,14 +1,21 @@
-# Zoom Hold
+# BioShock Aiming Tweaks
 
-Standalone ASI mods for BioShock: Legacy Edition (`BS1LE_ZoomHold`) and BioShock 2: Legacy Edition (`BS2LE_ZoomHold`)
-that make zoom (aiming down sights) a hold instead of a toggle, for both mouse and controller.
+Standalone ASI mods for BioShock: Legacy Edition (`BS1LE_AimingTweaks`) and BioShock 2: Legacy Edition
+(`BS2LE_AimingTweaks`):
 
-- **BioShock: Legacy Edition:** [games/bs1le/README.md](games/bs1le/README.md) (`BS1LE_ZoomHold.asi`)
-- **BioShock 2: Legacy Edition:** [games/bs2le/README.md](games/bs2le/README.md) (`BS2LE_ZoomHold.asi`)
+- **Hold to zoom (ADS):** turns toggle zoom into a hold for both keyboard-and-mouse and controller, tracking the
+  weapon's live zoom state each frame and working with the normal in-game Controls menu (`InterceptZoomCycle=1`) with
+  no `User.ini` edits required on keyboard and mouse.
+- **Zoomed-reticle bug fix (BioShock 1):** keeps the hip-fire crosshair from reappearing over iron sights on the Pistol
+  and Machine Gun when interact prompts or other HUD updates fire (`HideZoomedReticle=1`).
+- **Optional crosshair scaling:** scales ranged-weapon crosshairs in percent (`ReticleScale`, off at `100` by default)
+  at runtime with no `.swf` file edits, leaving the Research Camera viewfinder, Wrench/Drill, and Plasmids at `100%`.
 
-Both mods track the weapon's live zoom state each frame rather than blindly toggling on press and release, and work
-with the game's normal Controls menu (`InterceptZoomCycle=1`) with no `User.ini` edits required on keyboard and mouse.
-See each game's README for installation, settings, and how this differs from `User.ini` `onRelease` aliases or macros.
+See each game's README for installation, settings, and how hold-to-zoom differs from `User.ini` `onRelease` aliases or
+macros:
+
+- **BioShock: Legacy Edition:** [games/bs1le/README.md](games/bs1le/README.md) (`BS1LE_AimingTweaks.asi`)
+- **BioShock 2: Legacy Edition:** [games/bs2le/README.md](games/bs2le/README.md) (`BS2LE_AimingTweaks.asi`)
 
 ## Build and test
 

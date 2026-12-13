@@ -1,17 +1,20 @@
-# Zoom Hold: BioShock 2 (Legacy Edition)
+# Aiming Tweaks: BioShock 2 (Legacy Edition)
 
-Zoom Hold for BioShock 2: Legacy Edition makes zoom (aiming down sights) a hold instead of a toggle, for both mouse and
-controller. Version 1.0.0.
+Aiming Tweaks for BioShock 2: Legacy Edition makes zoom (aiming down sights) a hold instead of a toggle for both mouse
+and controller, and adds optional runtime crosshair scaling. Version 1.1.0.
 
 - **Hold to zoom.** Watches the weapon's live zoom state each frame and sends `ZoomCycle` only when it disagrees with
   the button.
 - **Works with the in-game Zoom binding or `ZoomHold`.** By default, `InterceptZoomCycle=1` turns any key or button
   bound to `ZoomCycle` in the in-game Controls menu into a hold, with no `User.ini` edits needed. You can also bind any
   key or button to `ZoomHold` in `User.ini`.
+- **Optional reticle scaling.** `ReticleScale` (off at `100` by default; e.g. `60`–`75` for smaller crosshairs) scales
+  ranged-weapon reticles at runtime through the Flash HUD with no `.swf` file replacements, staying compatible with HUD
+  mods and leaving the Research Camera viewfinder, Drill, and Plasmids at `100%`.
 - **Safe across game updates.** Verifies the target code by byte anchor and hash before patching; if an update changes
   it, the mod logs one line and leaves the game untouched.
 
-## How this differs from a `User.ini` alias or macro
+## How hold-to-zoom differs from a `User.ini` alias or macro
 
 An `onRelease` alias in `User.ini` (such as `ZoomCycle | onRelease ZoomCycle`) or an external macro (such as
 AutoHotkey) works in simple cases without an ASI loader, so it can be a reasonable quick option if you prefer not to
@@ -38,28 +41,31 @@ install a DLL. The differences are:
 ## Install and remove
 
 With the game closed, extract the zip into the game's folder (the folder containing `Build/Final/Bioshock2HD.exe`). It
-places `BS2LE_ZoomHold.asi`, `BS2LE_ZoomHold.ini`, and Ultimate ASI Loader (`dinput8.dll`) into `Build/Final/`.
+places `BS2LE_AimingTweaks.asi`, `BS2LE_AimingTweaks.ini`, and Ultimate ASI Loader (`dinput8.dll`) into `Build/Final/`.
 
 - **Already have an ASI loader?** If `Build/Final/` already has Ultimate ASI Loader (as `dinput8.dll` or another DLL
-  name), skip `dinput8.dll` and extract only `BS2LE_ZoomHold.asi` and `BS2LE_ZoomHold.ini` — one ASI loader loads all
-  `.asi` mods together.
+  name), skip `dinput8.dll` and extract only `BS2LE_AimingTweaks.asi` and `BS2LE_AimingTweaks.ini` — one ASI loader
+  loads all `.asi` mods together.
 - **Already have a different `dinput8.dll`?** Only one file can use that name. If another mod already uses
   `dinput8.dll`, rename the bundled `dinput8.dll` to another name Ultimate ASI Loader supports (such as `version.dll`
   or `winmm.dll`) that isn't already in `Build/Final/`.
+- **Upgrading from 1.0.0 (`BS2LE_ZoomHold`)?** Delete `BS2LE_ZoomHold.asi`, `BS2LE_ZoomHold.ini`, and
+  `BS2LE_ZoomHold.log` from `Build/Final/` before installing `BS2LE_AimingTweaks`.
 - **SteamOS / Linux (Proton):** Add `WINEDLLOVERRIDES="dinput8=n,b" %command%` to the game's Steam Launch Options so
   Proton loads the bundled `dinput8.dll` (replace `dinput8` if you renamed it).
 
-To remove it, delete `BS2LE_ZoomHold.asi`, `BS2LE_ZoomHold.ini`, and `BS2LE_ZoomHold.log` from `Build/Final/` (and
-`dinput8.dll` if no other `.asi` mod uses it).
+To remove it, delete `BS2LE_AimingTweaks.asi`, `BS2LE_AimingTweaks.ini`, and `BS2LE_AimingTweaks.log` from
+`Build/Final/` (and `dinput8.dll` if no other `.asi` mod uses it).
 
 ## Settings
 
-`BS2LE_ZoomHold.ini`, section `[ZoomHold]`. A missing line or file uses the default.
+`BS2LE_AimingTweaks.ini`, section `[AimingTweaks]`. A missing line or file uses the default.
 
 | Setting | Default | Values | What it does |
 | --- | --- | --- | --- |
 | `Enabled` | 1 | 0 or 1 | 0 leaves the game untouched. |
 | `InterceptZoomCycle` | 1 | 0 or 1 | 1 also treats bindings of `ZoomCycle` as a hold; 0 acts only on `ZoomHold` bindings so `ZoomCycle` stays a toggle. |
+| `ReticleScale` | 100 | 25 to 200 | Scales ranged-weapon crosshairs in percent (`100` = vanilla size, off; e.g. `60`–`75` for smaller crosshairs). Leaves the Research Camera viewfinder, Drill, and Plasmids at `100%`. |
 
 ## Tested with
 

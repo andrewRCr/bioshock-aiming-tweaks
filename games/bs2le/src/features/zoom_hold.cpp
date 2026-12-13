@@ -27,13 +27,24 @@ using ChildOf = int(__fastcall *)(const void *cls, void *edx, const void *parent
 using Exec = int(__fastcall *)(void *self, void *edx, const wchar_t *cmd, void *ar);
 using Runner = void(__fastcall *)(void *self, void *edx, const wchar_t *cmd, void *ar);
 using Tick = uint32_t(__fastcall *)(void *self, void *edx, uint32_t a1, uint32_t a2);
+using FlashDisplay = void(__fastcall *)(void *movie, void *edx);
+using FlashSetVar = void(__fastcall *)(void *sprite, void *edx, const char *path, const char *val);
 
 void *g_runner_orig;
 void *g_tick_orig;
+void *g_flash_display_orig;
 ZoomCode g_code;
 ZoomFields g_fields;
 HoldState g_state;
 bool g_used, g_intercept_cycle, g_looked_up, g_ready, g_in_exec;
+int g_reticle_scale = 100;
+const void *g_lookup_controller;
+void *volatile g_hud_movie;
+volatile LONG g_want_scale = 100;
+const void *g_applied_movie;
+LONG g_applied_scale = -1;
+int g_apply_retries;
+bool g_scale_logged;
 void *g_input;              // the input object, from the last handled zoom command
 bool g_held;                // the zoom button is down
 bool g_engaged;             // from a press until the zoom has followed its release
@@ -143,7 +154,97 @@ void check(bool per_frame) {
     }
 }
 
-void zoom_frame() {
+void log_fields() {
+    modkit::log::line(1, "zoom hold: fields at Pawn +%#x, Hands +%#x, CurrentHoldable +%#x, CurrentZoomLevel +%#x, "
+                      "DesiredFOV +%#x, DefaultFOV +%#x, PlayingMovies +%#x, movie_interface +%#x",
+                      g_fields.pawn, g_fields.hands, g_fields.holdable, g_fields.zoom_level, g_fields.desired_fov,
+                      g_fields.default_fov, g_fields.playing_movies, g_fields.flash_movie_iface);
+}
+
+bool ensure_lookup(bool from_runner, const void *controller) {
+    if (g_ready) return true;
+    if (g_looked_up) return false;
+    if (!from_runner) {
+        if (!controller || controller == g_lookup_controller) return false;
+        g_lookup_controller = controller;
+    } else {
+        g_looked_up = true;
+    }
+    char why[200] = "";
+    if (zoom_lookup(g_code, &g_fields, why, sizeof why)) {
+        g_ready = true;
+        g_looked_up = true;
+        log_fields();
+        return true;
+    }
+    if (from_runner) modkit::log::line(1, "zoom hold off: %s", why);
+    return false;
+}
+
+bool read_fstring(const void *obj, uint32_t at, wchar_t *out, size_t cap) {
+    out[0] = 0;
+    const wchar_t *data = nullptr;
+    int32_t num = 0;
+    if (!modkit::read((const uint8_t *)obj + at, &data) || !modkit::read((const uint8_t *)obj + at + 4, &num))
+        return false;
+    if (!data || num <= 1 || num > 256) return false;
+    const size_t n = (size_t)num < cap ? (size_t)num : cap - 1;
+    if (!modkit::read(data, out, n * sizeof(wchar_t))) {
+        out[0] = 0;
+        return false;
+    }
+    out[n] = 0;
+    return out[0] != 0;
+}
+
+void *find_hud_movie(const void *viewport) {
+    const void *gui = follow(g_code, g_fields, viewport, g_code.viewport_flash_gui, g_fields.flash_gui);
+    if (!gui) return nullptr;
+    const void *const *movies = nullptr;
+    int32_t count = 0;
+    if (!modkit::read((const uint8_t *)gui + g_fields.playing_movies, &movies) ||
+        !modkit::read((const uint8_t *)gui + g_fields.playing_movies + 4, &count) || !movies || count <= 0 ||
+        count > 64)
+        return nullptr;
+    for (int32_t i = 0; i < count; i++) {
+        const void *movie = nullptr;
+        if (!modkit::read(movies + i, &movie) || !movie || !is_a(g_code, g_fields, movie, g_fields.flash_movie))
+            continue;
+        wchar_t pc[128] = L"", fn[128] = L"";
+        const bool has_pc = read_fstring(movie, g_fields.flash_pc_filename, pc, 128);
+        const bool has_fn = read_fstring(movie, g_fields.flash_filename, fn, 128);
+        if ((has_pc && is_hud_movie_filename(pc)) || (has_fn && is_hud_movie_filename(fn))) {
+            void *iface = nullptr;
+            if (modkit::read((const uint8_t *)movie + g_fields.flash_movie_iface, &iface) && iface) return iface;
+        }
+    }
+    return nullptr;
+}
+
+void reticle_frame(const void *viewport) {
+    if (g_reticle_scale == 100 || !viewport) return;
+    const void *controller = nullptr;
+    if (!modkit::read((const uint8_t *)viewport + g_code.viewport_actor, &controller)) {
+        InterlockedExchangePointer(&g_hud_movie, nullptr);
+        return;
+    }
+    if (!ensure_lookup(false, controller)) return;
+    if (!controller || !is_a(g_code, g_fields, controller, g_fields.controller)) {
+        InterlockedExchangePointer(&g_hud_movie, nullptr);
+        return;
+    }
+    const void *pawn = follow(g_code, g_fields, controller, g_fields.pawn, g_fields.shock_pawn);
+    const void *hands = pawn ? follow(g_code, g_fields, pawn, g_fields.hands, g_fields.hands_class) : nullptr;
+    const void *weapon = hands ? follow(g_code, g_fields, hands, g_fields.holdable, g_fields.weapon) : nullptr;
+    // scale ranged weapons only; keep Drill/Wrench, Plasmids and the Research Camera viewfinder at 100%
+    const bool scale_weapon = weapon && !is_a(g_code, g_fields, weapon, g_fields.melee_weapon) &&
+                              !is_a(g_code, g_fields, weapon, g_fields.research_video_camera) &&
+                              (!g_fields.research_camera || !is_a(g_code, g_fields, weapon, g_fields.research_camera));
+    InterlockedExchange(&g_want_scale, scale_weapon ? (LONG)g_reticle_scale : 100L);
+    InterlockedExchangePointer(&g_hud_movie, find_hud_movie(viewport));
+}
+
+void zoom_frame(const void *viewport) {
     if (!g_used) return;
     if (g_thread && GetCurrentThreadId() != g_thread) {
         if (!g_thread_logged) {
@@ -161,6 +262,7 @@ void zoom_frame() {
                               (unsigned long)g_hold_events);
     }
     check(true);
+    reticle_frame(viewport);
 }
 
 }  // namespace
@@ -175,6 +277,22 @@ bool is_zoom_command(const wchar_t *cmd, bool intercept_cycle) {
     if (n == 8 && _wcsnicmp(cmd, L"ZoomHold", 8) == 0) return true;
     if (intercept_cycle && n == 9 && _wcsnicmp(cmd, L"ZoomCycle", 9) == 0) return true;
     return false;
+}
+
+int clamp_reticle_scale(int percent) {
+    if (percent <= 0 || percent == 100) return 100;
+    if (percent < 25) return 25;
+    if (percent > 200) return 200;
+    return percent;
+}
+
+bool is_hud_movie_filename(const wchar_t *filename) {
+    if (!filename || !*filename) return false;
+    const wchar_t *base = filename;
+    for (const wchar_t *p = filename; *p; p++)
+        if (*p == L'\\' || *p == L'/') base = p + 1;
+    return _wcsicmp(base, L"HUDPC.swf") == 0 || _wcsicmp(base, L"HUD.swf") == 0 || _wcsicmp(base, L"HUDPC") == 0 ||
+           _wcsicmp(base, L"HUD") == 0;
 }
 
 void zoom_watch_reset(HoldState &s) {
@@ -230,10 +348,18 @@ bool zoom_lookup(const ZoomCode &c, ZoomFields *out, char *why, size_t n) {
     out->shock_pawn = find(-1, L"ShockPawn", 0);
     out->hands_class = find(-1, L"Hands", 0);
     out->weapon = find(-1, L"PlayerWeapon", 0);
-    if (!controller || !out->controller || !out->shock_pawn || !out->hands_class || !out->weapon) {
+    out->melee_weapon = find(-1, L"PlayerMeleeWeapon", 0);
+    out->research_video_camera = find(-1, L"ResearchVideoCamera", 0);
+    out->research_camera = find(-1, L"ResearchCamera", 0);
+    out->flash_gui = find(-1, L"FlashGUIController", 0);
+    out->flash_movie = find(-1, L"FlashMovie", 0);
+    if (!controller || !out->controller || !out->shock_pawn || !out->hands_class || !out->weapon ||
+        !out->melee_weapon || !out->research_video_camera || !out->flash_gui || !out->flash_movie) {
         snprintf(why, n,
-                 "a class wasn't found (Controller %p, PlayerController %p, ShockPawn %p, Hands %p, PlayerWeapon %p)",
-                 controller, out->controller, out->shock_pawn, out->hands_class, out->weapon);
+                 "a class wasn't found (Controller %p, PlayerController %p, ShockPawn %p, Hands %p, PlayerWeapon %p, "
+                 "PlayerMeleeWeapon %p, ResearchVideoCamera %p, FlashGUI %p, FlashMovie %p)",
+                 controller, out->controller, out->shock_pawn, out->hands_class, out->weapon, out->melee_weapon,
+                 out->research_video_camera, out->flash_gui, out->flash_movie);
         return false;
     }
     const void *meta = nullptr, *meta2 = nullptr;
@@ -245,6 +371,7 @@ bool zoom_lookup(const ZoomCode &c, ZoomFields *out, char *why, size_t n) {
     }
     out->meta = meta;
     if (!child_of(c, out->weapon, out->weapon) || !child_of(c, out->controller, controller) ||
+        !child_of(c, out->melee_weapon, out->weapon) || !child_of(c, out->research_video_camera, out->weapon) ||
         child_of(c, out->controller, out->weapon)) {
         snprintf(why, n, "IsChildOf, at +%#x of a class's table, doesn't answer as it should",
                  (unsigned)c.child_of_slot);
@@ -255,16 +382,32 @@ bool zoom_lookup(const ZoomCode &c, ZoomFields *out, char *why, size_t n) {
            offset_of(c, out->hands_class, L"CurrentHoldable", &out->holdable, why, n) &&
            offset_of(c, out->weapon, L"CurrentZoomLevel", &out->zoom_level, why, n) &&
            offset_of(c, out->controller, L"DesiredFOV", &out->desired_fov, why, n) &&
-           offset_of(c, out->controller, L"DefaultFOV", &out->default_fov, why, n);
+           offset_of(c, out->controller, L"DefaultFOV", &out->default_fov, why, n) &&
+           offset_of(c, out->flash_gui, L"PlayingMovies", &out->playing_movies, why, n) &&
+           offset_of(c, out->flash_movie, L"Filename", &out->flash_filename, why, n) &&
+           offset_of(c, out->flash_movie, L"PCFilename", &out->flash_pc_filename, why, n) &&
+           offset_of(c, out->flash_movie, L"movie_interface", &out->flash_movie_iface, why, n);
 }
 
 void **zoom_runner_orig() { return &g_runner_orig; }
 
 void **zoom_tick_orig() { return &g_tick_orig; }
 
-void zoom_use(const ZoomCode &code, bool intercept_cycle) {
+void **flash_display_orig() { return &g_flash_display_orig; }
+
+void zoom_use(const ZoomCode &code, bool intercept_cycle, int reticle_scale) {
     g_code = code;
     g_intercept_cycle = intercept_cycle;
+    g_reticle_scale = clamp_reticle_scale(reticle_scale);
+    g_looked_up = false;
+    g_ready = false;
+    g_lookup_controller = nullptr;
+    InterlockedExchangePointer(&g_hud_movie, nullptr);
+    InterlockedExchange(&g_want_scale, 100L);
+    g_applied_movie = nullptr;
+    g_applied_scale = -1;
+    g_apply_retries = 0;
+    g_scale_logged = false;
     g_used = true;
 }
 
@@ -273,17 +416,7 @@ void __fastcall zoom_runner(void *input, void *edx, const wchar_t *cmd, void *ar
         return ((Runner)g_runner_orig)(input, edx, cmd, ar);
     g_input = input;
     g_thread = GetCurrentThreadId();
-    if (!g_looked_up) {
-        g_looked_up = true;
-        char why[200] = "";
-        g_ready = zoom_lookup(g_code, &g_fields, why, sizeof why);
-        if (g_ready)
-            modkit::log::line(1, "zoom hold: fields at Pawn +%#x, Hands +%#x, CurrentHoldable +%#x, CurrentZoomLevel "
-                              "+%#x, DesiredFOV +%#x, DefaultFOV +%#x", g_fields.pawn, g_fields.hands,
-                              g_fields.holdable, g_fields.zoom_level, g_fields.desired_fov, g_fields.default_fov);
-        else
-            modkit::log::line(1, "zoom hold off: %s", why);
-    }
+    ensure_lookup(true, nullptr);
     int action = 0;
     modkit::read((const uint8_t *)input + g_code.action, &action);
     const uint32_t now = GetTickCount();
@@ -314,6 +447,36 @@ void __fastcall zoom_runner(void *input, void *edx, const wchar_t *cmd, void *ar
 
 uint32_t __fastcall zoom_tick(void *viewport, void *edx, uint32_t a1, uint32_t a2) {
     const uint32_t ret = ((Tick)g_tick_orig)(viewport, edx, a1, a2);
-    zoom_frame();
+    zoom_frame(viewport);
     return ret;
+}
+
+void __fastcall flash_display(void *movie, void *edx) {
+    if (g_used && g_code.flash_set_var && movie &&
+        movie == InterlockedCompareExchangePointer(&g_hud_movie, nullptr, nullptr)) {
+        const LONG want = InterlockedCompareExchange(&g_want_scale, 0L, 0L);
+        if (movie != g_applied_movie) {
+            g_applied_movie = movie;
+            g_applied_scale = -1;
+            // reapply on the first few frames of a newly loaded HUDPC movie so centerBox.ReticleHolder exists
+            g_apply_retries = 5;
+        }
+        if (want != g_applied_scale || g_apply_retries > 0) {
+            void *root_sprite = nullptr;
+            if (modkit::read((const uint8_t *)movie + g_code.flash_root_sprite, &root_sprite) && root_sprite) {
+                char buf[16];
+                snprintf(buf, sizeof buf, "%ld", (long)want);
+                const FlashSetVar set_var = (FlashSetVar)g_code.flash_set_var;
+                set_var(root_sprite, nullptr, "centerBox.ReticleHolder._xscale", buf);
+                set_var(root_sprite, nullptr, "centerBox.ReticleHolder._yscale", buf);
+                if (!g_scale_logged) {
+                    g_scale_logged = true;
+                    modkit::log::line(1, "reticle scale: applied %ld%% to HUDPC ReticleHolder", (long)want);
+                }
+                g_applied_scale = want;
+                if (g_apply_retries > 0) g_apply_retries--;
+            }
+        }
+    }
+    ((FlashDisplay)g_flash_display_orig)(movie, edx);
 }

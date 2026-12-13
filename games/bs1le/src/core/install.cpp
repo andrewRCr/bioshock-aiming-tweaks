@@ -143,6 +143,14 @@ bool find_zoom(const uint8_t *base, ZoomFound *out, char *why, size_t n) {
     if (!field) return false;
     c.field_offset = field[kFieldOffset];
 
+    const uint8_t *bool_var =
+        checked_function(text, text_size, kBoolVarAnchor, 0, kBoolVarLength, kBoolVarHash, kBoolVarMasked,
+                         sizeof kBoolVarMasked / sizeof *kBoolVarMasked, "the bool opcode", why, n);
+    if (!bool_var) return false;
+    c.bool_bitmask = u32_at(bool_var + kBoolBitMask);
+    if (c.bool_bitmask >= 0x1000 || c.bool_bitmask % 4)
+        return fail(why, n, "a bool field's mask offset is unlikely (%#x)", (unsigned)c.bool_bitmask);
+
     const uint8_t *state =
         checked_function(text, text_size, kStateAnchor, 0, kStateLength, kStateHash, nullptr, 0, "GetStateName", why, n);
     if (!state) return false;
@@ -157,15 +165,39 @@ bool find_zoom(const uint8_t *base, ZoomFound *out, char *why, size_t n) {
     if (c.child_of_slot >= 0x1000 || c.child_of_slot % 4)
         return fail(why, n, "IsChildOf's place in a class's table is unlikely (%#x)", (unsigned)c.child_of_slot);
 
+    const uint8_t *flash_gui = checked_function(text, text_size, kFlashGuiAnchor, kFlashGuiAnchorAt, kFlashGuiLength,
+                                                kFlashGuiHash, nullptr, 0, "GetFlashGUIController", why, n);
+    if (!flash_gui) return false;
+    c.viewport_flash_gui = flash_gui[kViewportFlashGui];
+    if (c.viewport_flash_gui % 4)
+        return fail(why, n, "the viewport's Flash controller offset is unlikely (%#x)", (unsigned)c.viewport_flash_gui);
+
+    const uint8_t *flash_display = checked_function(
+        text, text_size, kFlashDisplayAnchor, 0, kFlashDisplayLength, kFlashDisplayHash, kFlashDisplayMasked,
+        sizeof kFlashDisplayMasked / sizeof *kFlashDisplayMasked, "Flash display", why, n);
+    if (!flash_display) return false;
+    c.flash_root_sprite = flash_display[kFlashRootSprite];
+    if (c.flash_root_sprite % 4)
+        return fail(why, n, "Flash root sprite offset is unlikely (%#x)", (unsigned)c.flash_root_sprite);
+
+    const uint8_t *flash_set_var = checked_function(
+        text, text_size, kFlashSetVarAnchor, kFlashSetVarAnchorAt, kFlashSetVarLength, kFlashSetVarHash,
+        kFlashSetVarMasked, sizeof kFlashSetVarMasked / sizeof *kFlashSetVarMasked, "Flash set_variable", why, n);
+    if (!flash_set_var) return false;
+    c.flash_set_var = (uintptr_t)flash_set_var;
+
     out->tick = (uint8_t *)tick;
     out->runner = (uint8_t *)runner;
+    out->flash_display = (uint8_t *)flash_display;
     return true;
 }
 
-Installed install(uint8_t *base, bool intercept_zoom_cycle) {
+Installed install(uint8_t *base, bool intercept_zoom_cycle, bool hide_zoomed_reticle, int reticle_scale) {
     Installed in{};
     in.timestamp = modkit::pe_timestamp(base);
     in.intercept_zoom_cycle = intercept_zoom_cycle;
+    in.hide_zoomed_reticle = hide_zoomed_reticle;
+    in.reticle_scale = clamp_reticle_scale(reticle_scale);
     LARGE_INTEGER t0, t1, hz;
     QueryPerformanceCounter(&t0);
     ZoomFound zoom;
@@ -183,7 +215,12 @@ Installed install(uint8_t *base, bool intercept_zoom_cycle) {
         snprintf(in.why, sizeof in.why, "the input poll couldn't be detoured");
         return in;
     }
-    zoom_use(zoom.code, intercept_zoom_cycle);
+    if (in.reticle_scale != 100 &&
+        !modkit::detour(zoom.flash_display, kFlashDisplayMoved, (const void *)flash_display, flash_display_orig())) {
+        snprintf(in.why, sizeof in.why, "Flash display couldn't be detoured");
+        return in;
+    }
+    zoom_use(zoom.code, intercept_zoom_cycle, hide_zoomed_reticle, in.reticle_scale);
     in.installed = true;
     return in;
 }
@@ -203,7 +240,10 @@ void log_installed(const Installed &in) {
             snprintf(build, sizeof build, "a build the tests don't cover (PE timestamp %08x)", in.timestamp);
         else
             snprintf(build, sizeof build, "Steam build %u", (unsigned)b->steam_build);
-        modkit::log::line(1, "found the game's code in %u ms, %s: zoom hold ready (%s)", (unsigned)in.find_ms, build,
-                          in.intercept_zoom_cycle ? "ZoomHold and ZoomCycle" : "ZoomHold only");
+        char scale[32] = "";
+        if (in.reticle_scale != 100) snprintf(scale, sizeof scale, ", reticle scale %d%%", in.reticle_scale);
+        modkit::log::line(1, "found the game's code in %u ms, %s: aiming tweaks ready (%s%s%s)", (unsigned)in.find_ms,
+                          build, in.intercept_zoom_cycle ? "ZoomHold and ZoomCycle" : "ZoomHold only",
+                          in.hide_zoomed_reticle ? ", hiding zoomed reticle" : "", scale);
     }
 }

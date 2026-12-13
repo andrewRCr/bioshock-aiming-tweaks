@@ -11,7 +11,7 @@
 
 namespace {
 
-constexpr const char *kVersion = "1.0.0";
+constexpr const char *kVersion = "1.1.0";
 
 HMODULE g_module;
 DWORD g_loaded_at;
@@ -29,14 +29,15 @@ void start() {
     o.max_lines = 600;
     o.queued = true;
     modkit::log::open(o);
-    modkit::log::line(1, "ZoomHold %s, for BioShock 2: Legacy Edition (modkit %s)", kVersion, MODKIT_VERSION);
-    if (!modkit::ini::get_int(ini, L"ZoomHold", L"Enabled", 1)) {
+    modkit::log::line(1, "AimingTweaks %s, for BioShock 2: Legacy Edition (modkit %s)", kVersion, MODKIT_VERSION);
+    if (!modkit::ini::get_int(ini, L"AimingTweaks", L"Enabled", 1)) {
         modkit::log::line(1, "disabled in the ini (Enabled=0); nothing changed");
         modkit::log::close();
         return;
     }
-    const bool intercept_cycle = modkit::ini::get_int(ini, L"ZoomHold", L"InterceptZoomCycle", 1) != 0;
-    const Installed in = install((uint8_t *)GetModuleHandleW(nullptr), intercept_cycle);
+    const bool intercept_cycle = modkit::ini::get_int(ini, L"AimingTweaks", L"InterceptZoomCycle", 1) != 0;
+    const int reticle_scale = modkit::ini::get_int(ini, L"AimingTweaks", L"ReticleScale", 100);
+    const Installed in = install((uint8_t *)GetModuleHandleW(nullptr), intercept_cycle, reticle_scale);
     if (in.found)
         modkit::log::line(1, "checked the game's code %lu ms after the .asi was loaded", GetTickCount() - g_loaded_at);
     log_installed(in);

@@ -124,7 +124,11 @@ void the_lookups_find_each_field() {
     char why[200] = "";
     CHECK(zoom_lookup(code(), &f, why, sizeof why));
     CHECK(f.pawn == kPawn && f.hands == kHands && f.holdable == kHoldable && f.zoom_level == kZoomLevel &&
-          f.desired_fov == kDesiredFov && f.default_fov == kDefaultFov);
+          f.desired_fov == kDesiredFov && f.default_fov == kDefaultFov && f.playing_movies == kPlayingMovies &&
+          f.flash_filename == kFlashFilename && f.flash_pc_filename == kFlashPcFilename &&
+          f.flash_movie_iface == kFlashMovieIface);
+    CHECK(f.melee_weapon == &g_melee_weapon_class && f.research_video_camera == &g_research_video_camera_class &&
+          f.flash_gui == &g_flash_gui_class && f.flash_movie == &g_flash_movie_class);
 }
 
 void run(const wchar_t *cmd, int action) {
@@ -137,16 +141,17 @@ void tick() {
     CHECK(ret == g_tick_ret && g_tick_a1 == 1 && g_tick_a2 == 2);
 }
 
-void use(bool intercept_cycle) {
+void use(bool intercept_cycle, int reticle_scale = 100) {
     if (g_execed)
         while (GetTickCount() - g_last_exec_at <= kLingerMs) Sleep(20);
     *zoom_runner_orig() = (void *)fake_runner;
     *zoom_tick_orig() = (void *)fake_tick;
-    zoom_use(code(), intercept_cycle);
+    *flash_display_orig() = (void *)fake_flash_display;
+    zoom_use(code(), intercept_cycle, reticle_scale);
     reset_game();
     run(L"ZoomHold", 3);
     for (int i = 0; i <= (int)kSteadyFrames; i++) tick();
-    g_exec_count = g_passed_count = g_tick_calls = 0;
+    g_exec_count = g_passed_count = g_tick_calls = g_display_calls = g_flash_var_count = 0;
 }
 
 void tick_forwards_args_and_return_value() {
@@ -207,6 +212,67 @@ void a_late_zoom_after_release_is_undone() {
     CHECK(g_exec_count == 2 && !wcscmp(g_execs[1], L"ZoomCycle"));
 }
 
+void reticle_scale_clamping_and_hud_filename_matching() {
+    CHECK(clamp_reticle_scale(100) == 100);
+    CHECK(clamp_reticle_scale(0) == 100);
+    CHECK(clamp_reticle_scale(10) == 25);
+    CHECK(clamp_reticle_scale(60) == 60);
+    CHECK(clamp_reticle_scale(250) == 200);
+    CHECK(is_hud_movie_filename(L"..\\FlashMovies\\HUDPC.swf"));
+    CHECK(is_hud_movie_filename(L"HUD.swf"));
+    CHECK(!is_hud_movie_filename(L"..\\FlashMovies\\HUDRadial.swf"));
+    CHECK(!is_hud_movie_filename(L"NoFileSpecified"));
+}
+
+void flash_display_scales_ranged_weapons_and_skips_drill_camera_and_other_movies() {
+    use(true, 60);
+    tick();
+    flash_display(&g_radial_movie_iface, nullptr);
+    CHECK(g_display_calls == 1 && g_flash_var_count == 0);
+
+    flash_display(&g_hud_movie_iface, nullptr);
+    CHECK(g_display_calls == 2 && g_flash_var_count == 2);
+    CHECK(g_flash_vars[0].sprite == &g_hud_root_sprite &&
+          !strcmp(g_flash_vars[0].path, "centerBox.ReticleHolder._xscale") && !strcmp(g_flash_vars[0].val, "60"));
+    CHECK(g_flash_vars[1].sprite == &g_hud_root_sprite &&
+          !strcmp(g_flash_vars[1].path, "centerBox.ReticleHolder._yscale") && !strcmp(g_flash_vars[1].val, "60"));
+
+    for (int i = 0; i < 6; i++) flash_display(&g_hud_movie_iface, nullptr);
+    const unsigned after_warmup = g_flash_var_count;
+    flash_display(&g_hud_movie_iface, nullptr);
+    CHECK(g_flash_var_count == after_warmup);
+
+    // Drill (PlayerMeleeWeapon) restores to 100
+    put(g_weapon, kClassAt, (const void *)&g_drill_class);
+    tick();
+    flash_display(&g_hud_movie_iface, nullptr);
+    CHECK(g_flash_var_count == after_warmup + 2 && !strcmp(g_flash_vars[after_warmup].val, "100"));
+
+    // back to ranged weapon -> 60
+    put(g_weapon, kClassAt, (const void *)&g_weapon_class);
+    tick();
+    flash_display(&g_hud_movie_iface, nullptr);
+    CHECK(g_flash_var_count == after_warmup + 4 && !strcmp(g_flash_vars[after_warmup + 2].val, "60"));
+
+    // ResearchVideoCamera restores to 100
+    put(g_weapon, kClassAt, (const void *)&g_research_video_camera_class);
+    tick();
+    flash_display(&g_hud_movie_iface, nullptr);
+    CHECK(g_flash_var_count == after_warmup + 6 && !strcmp(g_flash_vars[after_warmup + 4].val, "100"));
+
+    // PCFilename="NoFileSpecified" falls back to Filename="HUD.swf"
+    static const wchar_t kNoFile[] = L"NoFileSpecified";
+    static const wchar_t kHudFallback[] = L"..\\FlashMovies\\HUD.swf";
+    put(g_hud_movie_obj, kFlashPcFilename, (const void *)kNoFile);
+    put(g_hud_movie_obj, kFlashPcFilename + 4, (int32_t)(sizeof kNoFile / sizeof *kNoFile));
+    put(g_hud_movie_obj, kFlashFilename, (const void *)kHudFallback);
+    put(g_hud_movie_obj, kFlashFilename + 4, (int32_t)(sizeof kHudFallback / sizeof *kHudFallback));
+    put(g_weapon, kClassAt, (const void *)&g_weapon_class);
+    tick();
+    flash_display(&g_hud_movie_iface, nullptr);
+    CHECK(g_flash_var_count == after_warmup + 8 && !strcmp(g_flash_vars[after_warmup + 6].val, "60"));
+}
+
 const modkit::test::Case kCases[] = {
     CASE(command_matching_respects_intercept_setting),
     CASE(the_button_down_unzoomed_presses_at_once),
@@ -224,6 +290,8 @@ const modkit::test::Case kCases[] = {
     CASE(intercept_zoom_cycle_handles_plain_zoom_cycle_as_hold),
     CASE(the_release_unzooms_once_the_view_holds_still),
     CASE(a_late_zoom_after_release_is_undone),
+    CASE(reticle_scale_clamping_and_hud_filename_matching),
+    CASE(flash_display_scales_ranged_weapons_and_skips_drill_camera_and_other_movies),
 };
 
 }  // namespace

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 
-# run.py: build and run every test for both BS1LE_ZoomHold and BS2LE_ZoomHold
+# run.py: build and run every test for both BS1LE_AimingTweaks and BS2LE_AimingTweaks
 #
 #   tests/run.py <i686-w64-mingw32-clang++> [--wine <wine>] [--bs1le-exe <exe> ...] [--bs2le-exe <exe> ...]
 

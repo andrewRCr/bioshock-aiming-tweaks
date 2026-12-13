@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 
-# run.py: build BS2LE_ZoomHold.asi and its tests, and run every test
+# run.py: build BS2LE_AimingTweaks.asi and its tests, and run every test
 #
 #   run.py <i686-w64-mingw32-clang++> [--wine <wine>] [--exe <Bioshock2HD.exe> ...]
 
@@ -60,12 +60,12 @@ def main():
     while '--exe' in args:
         exes.append(take(args, '--exe'))
     os.makedirs(OUT, exist_ok=True)
-    asi = os.path.join(OUT, 'BS2LE_ZoomHold.asi')
+    asi = os.path.join(OUT, 'BS2LE_AimingTweaks.asi')
     build(cxx, asi, sorted([os.path.join(SRC, 'main.cpp'), *MOD], key=os.path.basename),
           ['-shared', '-s', '-Wl,--no-insert-timestamp', '-Wl,--exclude-all-symbols'])
     with open(asi, 'rb') as f:
         data = f.read()
-    print(f'BS2LE_ZoomHold.asi: {len(data)} bytes, sha256 {hashlib.sha256(data).hexdigest()}', flush=True)
+    print(f'BS2LE_AimingTweaks.asi: {len(data)} bytes, sha256 {hashlib.sha256(data).hexdigest()}', flush=True)
     tests = test_programs()
     for test in tests:
         build(cxx, os.path.join(OUT, os.path.basename(test)[:-4] + '.exe'), [test, *MOD])

@@ -26,9 +26,9 @@ bool as_game() {
 
 bool load_and_read_log(const char *ini_body, char *text, size_t size) {
     wchar_t ini[MAX_PATH], log[MAX_PATH], asi[MAX_PATH];
-    path_of(L"BS2LE_ZoomHold.ini", ini);
-    path_of(L"BS2LE_ZoomHold.log", log);
-    path_of(L"BS2LE_ZoomHold.asi", asi);
+    path_of(L"BS2LE_AimingTweaks.ini", ini);
+    path_of(L"BS2LE_AimingTweaks.log", log);
+    path_of(L"BS2LE_AimingTweaks.asi", asi);
     DeleteFileW(log);
     DeleteFileW(ini);
     if (ini_body) {
@@ -41,7 +41,7 @@ bool load_and_read_log(const char *ini_body, char *text, size_t size) {
     FreeLibrary(m);
     bool gone = false;
     for (int i = 0; i < 250 && !gone; i++) {
-        gone = !GetModuleHandleW(L"BS2LE_ZoomHold.asi");
+        gone = !GetModuleHandleW(L"BS2LE_AimingTweaks.asi");
         if (!gone) Sleep(20);
     }
     text[0] = 0;
@@ -58,7 +58,7 @@ void a_program_without_the_games_code_is_refused() {
     if (!as_game()) return modkit::test::skip("run under a name the .asi takes for the game");
     char text[4096];
     CHECK(load_and_read_log(nullptr, text, sizeof text));
-    CHECK(strstr(text, "ZoomHold 1.0.0, for BioShock 2: Legacy Edition (modkit 0."));
+    CHECK(strstr(text, "AimingTweaks 1.1.0, for BioShock 2: Legacy Edition (modkit 0."));
     CHECK(strstr(text, "the game's code isn't as the mod knows it (") && strstr(text, "); nothing changed"));
     if (!strstr(text, "isn't as the mod knows it")) printf("      log:\n%s\n", text);
 }
@@ -66,7 +66,7 @@ void a_program_without_the_games_code_is_refused() {
 void enabled_0_stops_before_patching() {
     if (!as_game()) return modkit::test::skip("run under a name the .asi takes for the game");
     char text[4096];
-    CHECK(load_and_read_log("[ZoomHold]\r\nEnabled=0\r\n", text, sizeof text));
+    CHECK(load_and_read_log("[AimingTweaks]\r\nEnabled=0\r\n", text, sizeof text));
     CHECK(strstr(text, "disabled in the ini (Enabled=0); nothing changed") && !strstr(text, "the game's code"));
 }
 
@@ -75,13 +75,13 @@ void another_program_gets_no_log() {
     char text[4096];
     CHECK(load_and_read_log(nullptr, text, sizeof text));
     wchar_t log[MAX_PATH];
-    path_of(L"BS2LE_ZoomHold.log", log);
+    path_of(L"BS2LE_AimingTweaks.log", log);
     CHECK(GetFileAttributesW(log) == INVALID_FILE_ATTRIBUTES);
 }
 
 void the_asi_exports_nothing() {
     wchar_t asi[MAX_PATH];
-    path_of(L"BS2LE_ZoomHold.asi", asi);
+    path_of(L"BS2LE_AimingTweaks.asi", asi);
     const long size = export_table_size(asi);
     CHECK(size == 0);
     if (size != 0) printf("      export table: %ld bytes\n", size);

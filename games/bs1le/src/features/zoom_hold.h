@@ -13,12 +13,16 @@ struct ZoomCode {
     uintptr_t find_object;    ///< finds an object by class, outer (-1 for any) and name (cdecl: cls, outer, name, exact)
     uintptr_t find_field;     ///< finds a class's property by name (fastcall: the class, the name)
     uintptr_t log_global;     ///< the global holding the engine's log, an output device
+    uintptr_t flash_set_var;  ///< gameswf::movie_root::set_variable(const char*, const char*) (thiscall)
     uint32_t viewport;        ///< the input object's viewport
     uint32_t action;          ///< the input object's action being run: 1 press, 2 hold, 3 release
-    uint32_t viewport_actor;  ///< the viewport's actor, the player controller
-    uint32_t viewport_exec;   ///< the viewport's command interface
-    uint32_t exec_slot;       ///< that interface's Exec, as a byte offset into its table
+    uint32_t viewport_actor;      ///< the viewport's actor, the player controller
+    uint32_t viewport_exec;       ///< the viewport's command interface
+    uint32_t viewport_flash_gui;  ///< the viewport's UFlashGUIController pointer
+    uint32_t flash_root_sprite;   ///< movie_root's root sprite_instance pointer offset
+    uint32_t exec_slot;           ///< that interface's Exec, as a byte offset into its table
     uint32_t field_offset;    ///< a field's offset within its object, in the field
+    uint32_t bool_bitmask;    ///< a UBoolProperty's BitMask offset within the field
     uint32_t state_frame;     ///< an object's StateFrame pointer, in the object
     uint32_t state_node;      ///< a StateFrame's active StateNode pointer, in the frame
     uint32_t object_class;    ///< an object's class, in the object
@@ -32,10 +36,23 @@ struct ZoomFields {
     uint32_t holdable;                     ///< Hands.CurrentHoldable
     uint32_t desired_fov;                  ///< PlayerController.DesiredFOV, which a zoom fades
     uint32_t default_fov;                  ///< PlayerController.DefaultFOV, the field of view unzoomed
+    uint32_t reticle_disabled;             ///< ShockPlayer.bReticleDisabled word offset
+    uint32_t reticle_disabled_mask;        ///< ShockPlayer.bReticleDisabled bit mask
+    uint32_t playing_movies;               ///< FlashGUIController.PlayingMovies TArray<UFlashMovie*>
+    uint32_t flash_filename;               ///< FlashMovie.Filename FString
+    uint32_t flash_pc_filename;            ///< FlashMovie.PCFilename FString
+    uint32_t flash_movie_iface;            ///< FlashMovie.movie_interface pointer
     const void *controller;                ///< the class PlayerController
     const void *shock_pawn;                ///< the class ShockPawn
+    const void *shock_player;              ///< the class ShockPlayer
     const void *hands_class;               ///< the class Hands
     const void *weapon;                    ///< the class PlayerWeapon
+    const void *pistol;                    ///< the class Pistol
+    const void *machine_gun;               ///< the class MachineGun
+    const void *wrench;                    ///< the class Wrench
+    const void *research_camera;           ///< the class ResearchCamera
+    const void *flash_gui;                 ///< the class FlashGUIController
+    const void *flash_movie;               ///< the class FlashMovie
     const void *state_zooming_in;          ///< Hands.WeaponZoomingIn
     const void *state_zoomed_idling;       ///< Hands.WeaponZoomedIdling
     const void *state_zoomed_firing;       ///< Hands.WeaponZoomedFiring
@@ -89,8 +106,34 @@ enum class ZoomStep : uint8_t {
     gave_up,  ///< it doesn't, and kMaxPresses presses haven't changed that
 };
 
+/// what the reticle fix does to ShockPlayer.bReticleDisabled this frame
+enum class ReticleAction : uint8_t {
+    none,   ///< leave bReticleDisabled alone
+    set,    ///< set the bit (hide the reticle)
+    clear,  ///< clear the bit the mod set (restore the reticle)
+};
+
+/// the reticle fix's ownership of ShockPlayer.bReticleDisabled, kept from frame to frame
+struct ReticleState {
+    bool hid;          ///< the mod set bReticleDisabled and owes clearing it
+    const void *pawn;  ///< the ShockPlayer pawn on which the mod set the bit
+};
+
 /// whether cmd is a plain zoom command handled by the mod (ZoomHold, or ZoomCycle when intercept_cycle is set)
 bool is_zoom_command(const wchar_t *cmd, bool intercept_cycle);
+
+/// clamp ReticleScale from the ini into a safe range (25..200; <=0 or 100 means vanilla 100%)
+int clamp_reticle_scale(int percent);
+
+/// whether a FlashMovie's filename refers to the main PC HUD movie (HUDPC.swf or HUD.swf, not HUDRadial.swf)
+bool is_hud_movie_filename(const wchar_t *filename);
+
+/// decide whether to set or clear ShockPlayer.bReticleDisabled this frame
+/// @param s ownership state updated in place
+/// @param pawn the active ShockPlayer pawn, or null when none is active
+/// @param want_hidden true when the player is zoomed with a weapon whose reticle should stay hidden
+/// @param currently_disabled the current value of pawn->bReticleDisabled
+ReticleAction reticle_step(ReticleState &s, const void *pawn, bool want_hidden, bool currently_disabled);
 
 /// start watching the field of view afresh, as the button goes down from rest
 void zoom_watch_reset(HoldState &s);
@@ -121,12 +164,21 @@ void **zoom_runner_orig();
 /// where zoom_tick finds the game's UpdateInput trampoline
 void **zoom_tick_orig();
 
-/// start using the game's code as install found it; until then both detours only pass calls on
+/// where flash_display finds gameswf::movie_root::display's trampoline
+void **flash_display_orig();
+
+/// start using the game's code as install found it; until then the detours only pass calls on
+/// @param code the game's functions and offsets as find_zoom found them
 /// @param intercept_cycle also handle plain ZoomCycle bindings as holds
-void zoom_use(const ZoomCode &code, bool intercept_cycle);
+/// @param hide_reticle keep the hip-fire reticle hidden while zoomed on Pistol and MachineGun
+/// @param reticle_scale weapon crosshair scale in percent (100 leaves reticles untouched)
+void zoom_use(const ZoomCode &code, bool intercept_cycle, bool hide_reticle = true, int reticle_scale = 100);
 
 /// the command runner's replacement: handles ZoomHold (and ZoomCycle when enabled), passing every other binding on
 void __fastcall zoom_runner(void *input, void *edx, const wchar_t *cmd, void *ar);
 
 /// the per-frame UpdateInput replacement: calls the original poll, then runs the frame zoom check
 uint32_t __fastcall zoom_tick(void *viewport, void *edx, uint32_t a1, uint32_t a2);
+
+/// gameswf::movie_root::display's replacement: updates HUDPC ReticleHolder scale on the Flash thread before drawing
+void __fastcall flash_display(void *movie, void *edx);
