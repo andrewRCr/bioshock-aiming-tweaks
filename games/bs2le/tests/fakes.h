@@ -15,6 +15,7 @@
 
 namespace fakes {
 
+constexpr uint32_t kNameAt = 0x28;
 constexpr uint32_t kClassAt = 0x30;
 constexpr uint32_t kParentAt = 0x40;
 constexpr uint32_t kChildOfSlot = 0x12c;
@@ -42,10 +43,15 @@ inline int __fastcall fake_child_of(const void *cls, void *, const void *parent)
 }
 
 inline void *g_class_table[0x200 / 4];
-inline Obj g_meta, g_object, g_actor_class, g_controller_class, g_player_controller_class, g_pawn_class,
-    g_shock_pawn_class, g_hands_class, g_holdable_class, g_weapon_class, g_melee_weapon_class, g_drill_class,
-    g_research_video_camera_class, g_research_camera_class, g_other_class, g_flash_gui_class, g_flash_movie_class;
-inline Obj g_flash_gui, g_hud_movie_obj, g_radial_movie_obj;
+inline Obj g_meta, g_object, g_struct_class, g_state_class, g_actor_class, g_controller_class, g_player_controller_class, g_pawn_class,
+    g_shock_pawn_class, g_hands_class, g_hand_state_machine_class, g_right_hand_class, g_holdable_class,
+    g_weapon_class, g_melee_weapon_class, g_drill_class, g_research_video_camera_class, g_research_camera_class,
+    g_other_class, g_flash_gui_class, g_flash_movie_class, g_seq_struct, g_state_zooming_in, g_state_zoomed_idling,
+    g_state_weapon_idling;
+inline Obj g_flash_gui, g_hud_movie_obj, g_radial_movie_obj, g_right_hand;
+inline uint64_t g_seq_names[8];
+constexpr uint64_t kNameZoomingOut = 0x1001, kNameReloading = 0x1002, kNameZoomingIn = 0x1003,
+                   kNameZoomedIdling = 0x1004, kNameWeaponIdling = 0x1005;
 
 struct Field {
     const Obj *cls;
@@ -61,21 +67,33 @@ inline Field g_fields[] = {{&g_controller_class, L"Pawn", {}},
                            {&g_flash_gui_class, L"PlayingMovies", {}},
                            {&g_flash_movie_class, L"Filename", {}},
                            {&g_flash_movie_class, L"PCFilename", {}},
-                           {&g_flash_movie_class, L"movie_interface", {}}};
+                           {&g_flash_movie_class, L"movie_interface", {}},
+                           {&g_object, L"Name", {}},
+                           {&g_hands_class, L"RightHand", {}},
+                           {&g_hand_state_machine_class, L"CurrentTransitionSequence", {}},
+                           {&g_seq_struct, L"StateNames", {}},
+                           {&g_seq_struct, L"NextStateIndex", {}}};
 constexpr uint32_t kPawn = 0x50, kHands = 0x54, kHoldable = 0x58, kZoomLevel = 0x5c, kDesiredFov = 0x60,
                    kDefaultFov = 0x64, kPlayingMovies = 0x80, kFlashFilename = 0x90, kFlashPcFilename = 0xa0,
-                   kFlashMovieIface = 0xb0;
-constexpr uint32_t kFieldAts[] = {kPawn,      kHands,         kHoldable,       kZoomLevel,       kDesiredFov,
-                                  kDefaultFov, kPlayingMovies, kFlashFilename, kFlashPcFilename, kFlashMovieIface};
+                   kFlashMovieIface = 0xb0, kRightHand = 0xc0, kTransitionSeq = 0xd0, kSeqStateNames = 0x08,
+                   kSeqNextIndex = 0x14;
+constexpr uint32_t kFieldAts[] = {kPawn,          kHands,          kHoldable,       kZoomLevel,       kDesiredFov,
+                                  kDefaultFov,    kPlayingMovies,  kFlashFilename,  kFlashPcFilename, kFlashMovieIface,
+                                  kNameAt,        kRightHand,      kTransitionSeq,  kSeqStateNames,   kSeqNextIndex};
 
 struct Named {
     const wchar_t *name;
     const Obj *cls;
 };
-inline const Named kClasses[] = {{L"Controller", &g_controller_class},
+inline const Named kClasses[] = {{L"Object", &g_object},
+                                 {L"Struct", &g_struct_class},
+                                 {L"State", &g_state_class},
+                                 {L"Controller", &g_controller_class},
                                  {L"PlayerController", &g_player_controller_class},
                                  {L"ShockPawn", &g_shock_pawn_class},
                                  {L"Hands", &g_hands_class},
+                                 {L"HandStateMachine", &g_hand_state_machine_class},
+                                 {L"RightHand", &g_right_hand_class},
                                  {L"PlayerWeapon", &g_weapon_class},
                                  {L"PlayerMeleeWeapon", &g_melee_weapon_class},
                                  {L"ResearchVideoCamera", &g_research_video_camera_class},
@@ -87,6 +105,17 @@ inline const void *__cdecl fake_find_class(int package, const wchar_t *name, int
     if (package != -1) return nullptr;
     for (const Named &n : kClasses)
         if (!wcscmp(n.name, name)) return n.cls;
+    return nullptr;
+}
+
+inline const void *__cdecl fake_find_object(const void *cls, const void *outer, const wchar_t *name, int) {
+    if (cls == &g_struct_class && outer == &g_hand_state_machine_class && !wcscmp(name, L"StateTransitionSequence"))
+        return &g_seq_struct;
+    if (cls == &g_state_class && outer == &g_right_hand_class) {
+        if (!wcscmp(name, L"WeaponZoomingIn")) return &g_state_zooming_in;
+        if (!wcscmp(name, L"WeaponZoomedIdling")) return &g_state_zoomed_idling;
+        if (!wcscmp(name, L"WeaponIdling")) return &g_state_weapon_idling;
+    }
     return nullptr;
 }
 
@@ -158,6 +187,7 @@ inline uint32_t __fastcall fake_tick(void *, void *, uint32_t a1, uint32_t a2) {
 inline ZoomCode code() {
     ZoomCode c{};
     c.find_class = (uintptr_t)fake_find_class;
+    c.find_object = (uintptr_t)fake_find_object;
     c.find_field = (uintptr_t)fake_find_field;
     c.log_global = (uintptr_t)&g_log_device;
     c.flash_set_var = (uintptr_t)fake_flash_set_var;
@@ -185,12 +215,16 @@ inline void reset_game() {
     g_class_table[kChildOfSlot / 4] = (void *)fake_child_of;
     make_class(g_meta, nullptr);
     make_class(g_object, nullptr);
+    make_class(g_struct_class, &g_object);
+    make_class(g_state_class, &g_struct_class);
     make_class(g_actor_class, &g_object);
     make_class(g_controller_class, &g_actor_class);
     make_class(g_player_controller_class, &g_controller_class);
     make_class(g_pawn_class, &g_actor_class);
     make_class(g_shock_pawn_class, &g_pawn_class);
     make_class(g_hands_class, &g_actor_class);
+    make_class(g_hand_state_machine_class, &g_actor_class);
+    make_class(g_right_hand_class, &g_hand_state_machine_class);
     make_class(g_holdable_class, &g_actor_class);
     make_class(g_weapon_class, &g_holdable_class);
     make_class(g_melee_weapon_class, &g_weapon_class);
@@ -200,11 +234,16 @@ inline void reset_game() {
     make_class(g_other_class, &g_holdable_class);
     make_class(g_flash_gui_class, &g_object);
     make_class(g_flash_movie_class, &g_object);
+    g_seq_struct = g_state_zooming_in = g_state_zoomed_idling = g_state_weapon_idling = {};
+    put(g_state_zooming_in, kNameAt, kNameZoomingIn);
+    put(g_state_zoomed_idling, kNameAt, kNameZoomedIdling);
+    put(g_state_weapon_idling, kNameAt, kNameWeaponIdling);
     for (size_t i = 0; i < sizeof g_fields / sizeof *g_fields; i++) {
         g_fields[i].field = {};
         put(g_fields[i].field, kFieldOffsetAt, kFieldAts[i]);
     }
-    g_controller = g_pawn = g_hands = g_weapon = {};
+    g_controller = g_pawn = g_hands = g_right_hand = g_weapon = {};
+    memset(g_seq_names, 0, sizeof g_seq_names);
     put(g_controller, kClassAt, (const void *)&g_player_controller_class);
     put(g_controller, kPawn, (const void *)&g_pawn);
     put(g_controller, kDesiredFov, 75.0f);
@@ -213,6 +252,9 @@ inline void reset_game() {
     put(g_pawn, kHands, (const void *)&g_hands);
     put(g_hands, kClassAt, (const void *)&g_hands_class);
     put(g_hands, kHoldable, (const void *)&g_weapon);
+    put(g_hands, kRightHand, (const void *)&g_right_hand);
+    put(g_right_hand, kClassAt, (const void *)&g_right_hand_class);
+    put(g_right_hand, kTransitionSeq + kSeqNextIndex, (int32_t)-1);
     put(g_weapon, kClassAt, (const void *)&g_weapon_class);
     put(g_weapon, kZoomLevel, -1);
     g_input = g_viewport = {};

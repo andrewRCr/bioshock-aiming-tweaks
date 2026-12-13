@@ -2,7 +2,7 @@
 
 Aiming Tweaks for BioShock: Legacy Edition makes zoom (aiming down sights) a hold instead of a toggle for both mouse
 and controller, fixes a base-game HUD bug that makes the hip-fire crosshair reappear over iron sights, and adds
-optional runtime crosshair scaling. Version 1.1.0.
+optional runtime crosshair scaling. Version 1.1.1.
 
 - **Hold to zoom.** Watches the game's live zoom state each frame and sends `ZoomCycle` only when it disagrees with the
   button.
@@ -75,7 +75,7 @@ To remove it, delete `BS1LE_AimingTweaks.asi`, `BS1LE_AimingTweaks.ini`, and `BS
 
 ## Tested with
 
-Version 1.1.0, on Steam build 27327739, loaded by Ultimate ASI Loader 10.1.2:
+Version 1.1.1, on Steam build 27327739, loaded by Ultimate ASI Loader 10.1.2:
 
 - Windows 11, with Zoom bound to Right Mouse in the in-game Controls menu (`InterceptZoomCycle=1`, no `User.ini` edits),
   `HideZoomedReticle=1`, and `ReticleScale=60`.

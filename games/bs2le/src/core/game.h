@@ -93,6 +93,8 @@ inline constexpr const char *kGetAnchor =
 inline constexpr uint32_t kFindClassCall = 3;
 /// the call that finds a field (cdecl: the class, the name)
 inline constexpr uint32_t kFindFieldCall = 0x3f;
+/// tail inside FindClass pushing (exact, name, outer, UClass::StaticClass()) before calling UObject::StaticFindObject
+inline constexpr uint8_t kFindObjectCallPrefix[] = {0xff, 0x75, 0x10, 0xff, 0x75, 0x0c, 0xff, 0x75, 0x08, 0x50, 0xe8};
 
 /// the script's instance-variable opcode, which adds a field's offset to the object: the whole function
 inline constexpr const char *kFieldAnchor =

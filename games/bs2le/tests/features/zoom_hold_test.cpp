@@ -81,13 +81,26 @@ void a_press_that_changed_nothing_is_sent_again_after_the_wait() {
     CHECK(zoom_step(s, true, kUnzoomed, 1000 + kRetryMs) == ZoomStep::press);
 }
 
-void it_gives_up_after_the_last_press_until_the_button_changes() {
+void it_gives_up_while_held_but_keeps_retrying_unzoom_past_reloads() {
     HoldState s = at_rest(75.0f);
     uint32_t t = 1000;
     for (uint32_t i = 0; i < kMaxPresses; i++, t += kRetryMs)
         CHECK(zoom_step(s, true, kUnzoomed, t) == ZoomStep::press);
     CHECK(zoom_step(s, true, kUnzoomed, t) == ZoomStep::gave_up);
-    CHECK(zoom_step(s, false, kZoomed, t + 11 * kRetryMs) == ZoomStep::press);
+    // releasing with a zoomed weapon keeps retrying past kMaxPresses (e.g., long reload ignoring ZoomCycle)
+    t += 11 * kRetryMs;
+    for (uint32_t i = 0; i < kMaxPresses + 4; i++, t += kRetryMs)
+        CHECK(zoom_step(s, false, kZoomed, t) == ZoomStep::press);
+}
+
+void release_linger_counts_from_release_not_old_press() {
+    HoldState s = at_rest(75.0f);
+    CHECK(zoom_step(s, true, kUnzoomed, 1000) == ZoomStep::press);
+    // held well past kLingerMs, then reload drops zoom and player releases at t = 10000
+    CHECK(zoom_step(s, false, kUnzoomed, 10000) == ZoomStep::settled);
+    CHECK(!zoom_done(s, false, 10000));
+    CHECK(!zoom_done(s, false, 10000 + kLingerMs - 1));
+    CHECK(zoom_done(s, false, 10000 + kLingerMs));
 }
 
 void a_zoom_dropped_while_held_is_restored() {
@@ -129,6 +142,10 @@ void the_lookups_find_each_field() {
           f.flash_movie_iface == kFlashMovieIface);
     CHECK(f.melee_weapon == &g_melee_weapon_class && f.research_video_camera == &g_research_video_camera_class &&
           f.flash_gui == &g_flash_gui_class && f.flash_movie == &g_flash_movie_class);
+    CHECK(f.has_transition_seq && f.right_hand == kRightHand && f.transition_seq == kTransitionSeq &&
+          f.seq_state_names == kSeqStateNames && f.seq_next_index == kSeqNextIndex &&
+          f.name_zooming_in == kNameZoomingIn && f.name_zoomed_idling == kNameZoomedIdling &&
+          f.name_weapon_idling == kNameWeaponIdling);
 }
 
 void run(const wchar_t *cmd, int action) {
@@ -142,8 +159,6 @@ void tick() {
 }
 
 void use(bool intercept_cycle, int reticle_scale = 100) {
-    if (g_execed)
-        while (GetTickCount() - g_last_exec_at <= kLingerMs) Sleep(20);
     *zoom_runner_orig() = (void *)fake_runner;
     *zoom_tick_orig() = (void *)fake_tick;
     *flash_display_orig() = (void *)fake_flash_display;
@@ -210,6 +225,54 @@ void a_late_zoom_after_release_is_undone() {
     put(g_controller, kDesiredFov, 40.0f);
     for (uint32_t i = 0; i <= kSteadyFrames; i++) tick();
     CHECK(g_exec_count == 2 && !wcscmp(g_execs[1], L"ZoomCycle"));
+}
+
+void separate_zoom_cycle_toggle_yields_ownership_when_not_intercepting() {
+    use(false);
+    run(L"ZoomHold", 1);
+    run(L"ZoomHold", 3);
+    CHECK(g_exec_count == 1);
+    // user deliberately toggles ZoomCycle on while ZoomHold is in its release linger window
+    run(L"ZoomCycle", 1);
+    CHECK(g_passed_count == 1);
+    put(g_weapon, kZoomLevel, 0);
+    put(g_controller, kDesiredFov, 40.0f);
+    for (uint32_t i = 0; i <= kSteadyFrames + 2; i++) tick();
+    // ZoomHold must not fight the separate toggle key
+    CHECK(g_exec_count == 1);
+}
+
+void queued_post_reload_rezoom_is_cancelled_on_release_and_kept_while_held() {
+    use(true);
+    // simulate RightHand entering ZoomedWeaponReloading with [ZoomingOut, Reloading, ZoomingIn, ZoomedIdling]
+    g_seq_names[0] = kNameZoomingOut;
+    g_seq_names[1] = kNameReloading;
+    g_seq_names[2] = kNameZoomingIn;
+    g_seq_names[3] = kNameZoomedIdling;
+    put(g_right_hand, kTransitionSeq + kSeqStateNames, (void *)g_seq_names);
+    put(g_right_hand, kTransitionSeq + kSeqStateNames + 4, (int32_t)4);
+    put(g_right_hand, kTransitionSeq + kSeqStateNames + 8, (int32_t)8);
+    put(g_right_hand, kTransitionSeq + kSeqNextIndex, (int32_t)2);
+
+    // while held during reload, leave WeaponZoomingIn intact and send no spurious ZoomCycle presses
+    run(L"ZoomHold", 1);
+    CHECK(g_exec_count == 0);
+    for (int i = 0; i < 4; i++) tick();
+    CHECK(g_exec_count == 0 && g_seq_names[2] == kNameZoomingIn &&
+          get<int32_t>(g_right_hand, kTransitionSeq + kSeqStateNames + 4) == 4);
+
+    // releasing mid-reload rewrites WeaponZoomingIn -> WeaponIdling and trims trailing WeaponZoomedIdling
+    run(L"ZoomHold", 3);
+    CHECK(g_exec_count == 0 && g_seq_names[2] == kNameWeaponIdling &&
+          get<int32_t>(g_right_hand, kTransitionSeq + kSeqStateNames + 4) == 3);
+
+    // an already-active WeaponZoomingIn (NextStateIndex past it) is not rewritten
+    g_seq_names[0] = kNameZoomingIn;
+    g_seq_names[1] = kNameZoomedIdling;
+    put(g_right_hand, kTransitionSeq + kSeqStateNames + 4, (int32_t)2);
+    put(g_right_hand, kTransitionSeq + kSeqNextIndex, (int32_t)1);
+    CHECK(!check_queued_rezoom(fields(), &g_right_hand, true));
+    CHECK(g_seq_names[0] == kNameZoomingIn && get<int32_t>(g_right_hand, kTransitionSeq + kSeqStateNames + 4) == 2);
 }
 
 void reticle_scale_clamping_and_hud_filename_matching() {
@@ -280,16 +343,19 @@ const modkit::test::Case kCases[] = {
     CASE(a_release_waits_for_the_view_to_hold_still),
     CASE(no_press_while_the_view_fades),
     CASE(a_press_that_changed_nothing_is_sent_again_after_the_wait),
-    CASE(it_gives_up_after_the_last_press_until_the_button_changes),
+    CASE(it_gives_up_while_held_but_keeps_retrying_unzoom_past_reloads),
+    CASE(release_linger_counts_from_release_not_old_press),
     CASE(a_zoom_dropped_while_held_is_restored),
     CASE(a_player_holding_a_weapon_reads_its_zoom),
     CASE(broken_chains_read_nothing),
     CASE(the_lookups_find_each_field),
+    CASE(queued_post_reload_rezoom_is_cancelled_on_release_and_kept_while_held),
     CASE(tick_forwards_args_and_return_value),
     CASE(other_bindings_pass_through),
     CASE(intercept_zoom_cycle_handles_plain_zoom_cycle_as_hold),
     CASE(the_release_unzooms_once_the_view_holds_still),
     CASE(a_late_zoom_after_release_is_undone),
+    CASE(separate_zoom_cycle_toggle_yields_ownership_when_not_intercepting),
     CASE(reticle_scale_clamping_and_hud_filename_matching),
     CASE(flash_display_scales_ranged_weapons_and_skips_drill_camera_and_other_movies),
 };

@@ -123,6 +123,19 @@ bool find_zoom(const uint8_t *base, ZoomFound *out, char *why, size_t n) {
     c.find_class = call_target(get + kFindClassCall, text, text_size);
     c.find_field = call_target(get + kFindFieldCall, text, text_size);
     if (!c.find_class || !c.find_field) return fail(why, n, "the GET command's calls don't lead into the code");
+    // FindClass is a thin wrapper around UObject::StaticFindObject; follow its thunk if present and extract that call
+    const uint8_t *fc = (const uint8_t *)c.find_class;
+    if (fc + 5 <= text + text_size && fc[0] == 0xe9) {
+        const uint8_t *target = fc + 5 + (int32_t)u32_at(fc + 1);
+        if (target >= text && target < text + text_size) fc = target;
+    }
+    for (uint32_t off = 0; off < 0x40 && fc + off + sizeof kFindObjectCallPrefix + 4 <= text + text_size; off++) {
+        if (memcmp(fc + off, kFindObjectCallPrefix, sizeof kFindObjectCallPrefix) == 0) {
+            c.find_object = call_target(fc + off + sizeof kFindObjectCallPrefix - 1, text, text_size);
+            break;
+        }
+    }
+    if (!c.find_object) return fail(why, n, "FindClass's StaticFindObject call wasn't found");
 
     const uint8_t *field = checked_function(text, text_size, kFieldAnchor, 0, kFieldLength, kFieldHash, kFieldMasked,
                                             sizeof kFieldMasked / sizeof *kFieldMasked, "the field opcode", why, n);

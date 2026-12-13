@@ -9,7 +9,8 @@
 
 /// what the zoom hold uses of the game's code, as install found it
 struct ZoomCode {
-    uintptr_t find_class;     ///< finds a class by name (cdecl: any package -1, the name, 0)
+    uintptr_t find_class;         ///< finds a class by name (cdecl: any package -1, the name, 0)
+    uintptr_t find_object;        ///< UObject::StaticFindObject (cdecl: cls, outer, name, exact)
     uintptr_t find_field;         ///< finds a class's field by name (cdecl: the class, the name)
     uintptr_t log_global;         ///< the global holding the engine's log, an output device
     uintptr_t flash_set_var;      ///< gameswf::sprite_instance::set_variable(const char*, const char*) (thiscall)
@@ -37,9 +38,20 @@ struct ZoomFields {
     uint32_t flash_filename;            ///< FlashMovie.Filename FString
     uint32_t flash_pc_filename;         ///< FlashMovie.PCFilename FString
     uint32_t flash_movie_iface;         ///< FlashMovie.movie_interface pointer
+    uint32_t object_name;               ///< Object.Name FName offset
+    uint32_t right_hand;                ///< Hands.RightHand pointer
+    uint32_t transition_seq;            ///< HandStateMachine.CurrentTransitionSequence struct offset
+    uint32_t seq_state_names;           ///< StateTransitionSequence.StateNames TArray<FName> offset
+    uint32_t seq_next_index;            ///< StateTransitionSequence.NextStateIndex int offset
+    uint64_t name_zooming_in;           ///< FName of RightHand.WeaponZoomingIn
+    uint64_t name_zoomed_idling;        ///< FName of RightHand.WeaponZoomedIdling
+    uint64_t name_weapon_idling;        ///< FName of RightHand.WeaponIdling
+    bool has_transition_seq;            ///< whether CurrentTransitionSequence fields and state FNames resolved
     const void *controller;             ///< the class PlayerController
     const void *shock_pawn;             ///< the class ShockPawn
     const void *hands_class;            ///< the class Hands
+    const void *hand_state_machine;     ///< the class HandStateMachine
+    const void *right_hand_class;       ///< the class RightHand
     const void *weapon;                 ///< the class PlayerWeapon
     const void *melee_weapon;           ///< the class PlayerMeleeWeapon (Drill, Wrench)
     const void *research_video_camera;  ///< the class ResearchVideoCamera
@@ -53,12 +65,12 @@ struct ZoomFields {
 inline constexpr uint32_t kSteadyFrames = 3;
 /// milliseconds before a press that changed nothing is sent again
 inline constexpr uint32_t kRetryMs = 400;
-/// presses sent without the zoom following before the check gives up, until the button changes
+/// presses sent while held without the zoom following before the check gives up, until the button changes
 inline constexpr uint32_t kMaxPresses = 8;
 /// frames without a hold event, once they have come, after which the log notes the button would count as up
 inline constexpr uint32_t kHoldLostFrames = 10;
-/// milliseconds the check goes on after its last press with the button up, for a press that lands late
-inline constexpr uint32_t kLingerMs = 1500;
+/// milliseconds the check lingers with the button up when ZoomCycle is not intercepted, to cover reloads and late zooms
+inline constexpr uint32_t kLingerMs = 6000;
 
 /// the weapon's zoom as the check reads it
 struct ZoomView {
@@ -69,13 +81,15 @@ struct ZoomView {
 
 /// the frame's check, kept from frame to frame
 struct HoldState {
-    float last_fov;          ///< the field of view last frame
-    uint32_t steady;         ///< frames it has held still
-    uint32_t last_press_ms;  ///< when the last press was sent
-    uint32_t presses;        ///< presses since the zoom last matched the button or the button changed
-    bool pressed;            ///< a press was sent and the zoom hasn't matched since
-    bool last_held;          ///< the button as the last check saw it
-    bool sent;               ///< a press was sent since the button went down from rest
+    float last_fov;           ///< the field of view last frame
+    uint32_t steady;          ///< frames it has held still
+    uint32_t last_press_ms;   ///< when the last press was sent
+    uint32_t released_at_ms;  ///< when the button was released from a hold
+    uint32_t presses;         ///< presses since the zoom last matched the button or the button changed
+    bool pressed;             ///< a press was sent and the zoom hasn't matched since
+    bool last_held;           ///< the button as the last check saw it
+    bool sent;                ///< a press was sent since the button went down from rest
+    bool released;            ///< the button was released since the hold started
 };
 
 /// what the frame's check decides
@@ -98,7 +112,10 @@ bool is_hud_movie_filename(const wchar_t *filename);
 /// start watching the field of view afresh, as the button goes down from rest
 void zoom_watch_reset(HoldState &s);
 
-/// whether the check can stop: the button up, and no press of its own recent enough to land yet
+/// note that the button was released at now_ms, starting the release linger window
+void zoom_mark_released(HoldState &s, uint32_t now_ms);
+
+/// whether the check can stop: the button up, and no press or release recent enough for a reload or late zoom
 /// @param now_ms a millisecond clock
 bool zoom_done(const HoldState &s, bool held, uint32_t now_ms);
 
@@ -113,6 +130,11 @@ ZoomStep zoom_step(HoldState &s, bool held, const ZoomView &v, uint32_t now_ms);
 /// the weapon's zoom and the field of view, from the player controller through its pawn and hands
 /// @return false if the chain isn't a player holding a weapon (dead, loading, a plasmid in hand)
 bool read_zoom(const ZoomCode &c, const ZoomFields &f, const void *controller, ZoomView *out);
+
+/// check a HandStateMachine's CurrentTransitionSequence for a pending WeaponZoomingIn (e.g. queued after a zoomed
+/// reload); when cancel is true, replace it with WeaponIdling and trim the trailing WeaponZoomedIdling so the reload
+/// ends cleanly in hip-fire without blending back into zoom
+bool check_queued_rezoom(const ZoomFields &f, const void *state_machine, bool cancel);
 
 /// look up the zoom hold's fields by name with the game's own functions, and check the offsets install read
 /// @param why on failure, what didn't check out, for the log

@@ -44,7 +44,6 @@ const void *g_applied_movie;
 LONG g_applied_scale = -1;
 int g_apply_retries;
 bool g_scale_logged;
-void *g_input;
 bool g_held;
 bool g_engaged;
 bool g_gave_up_logged;
@@ -125,10 +124,18 @@ bool bool_offset_of(const ZoomCode &c, const void *cls, const wchar_t *name, uin
     return true;
 }
 
-bool write_u32(void *addr, uint32_t v) {
+bool write_mem(void *addr, const void *src, size_t len) {
     if ((uintptr_t)addr < 0x10000) return false;
     SIZE_T wrote = 0;
-    return WriteProcessMemory(GetCurrentProcess(), addr, &v, sizeof v, &wrote) && wrote == sizeof v;
+    return WriteProcessMemory(GetCurrentProcess(), addr, src, len, &wrote) && wrote == len;
+}
+
+bool write_u32(void *addr, uint32_t v) { return write_mem(addr, &v, sizeof v); }
+
+const void *active_hands(const ZoomCode &c, const ZoomFields &f, const void *controller) {
+    if (!f.has_transition_seq || !is_a(c, f, controller, f.controller)) return nullptr;
+    const void *pawn = follow(c, f, controller, f.pawn, f.shock_pawn);
+    return pawn ? follow(c, f, pawn, f.hands, f.hands_class) : nullptr;
 }
 
 bool read_hands_phase(const ZoomCode &c, const ZoomFields &f, const void *hands, ZoomPhase *out) {
@@ -154,6 +161,10 @@ void log_fields() {
                       g_fields.pawn, g_fields.hands, g_fields.holdable, g_fields.desired_fov, g_fields.default_fov,
                       g_fields.reticle_disabled, g_fields.reticle_disabled_mask, g_fields.playing_movies,
                       g_fields.flash_movie_iface, g_code.state_frame, g_code.state_node);
+    if (g_fields.has_transition_seq)
+        modkit::log::line(1, "zoom hold: transition sequence at Hands.CurrentTransitionSequence +%#x "
+                          "(StateNames +%#x, NextStateIndex +%#x)",
+                          g_fields.transition_seq, g_fields.seq_state_names, g_fields.seq_next_index);
 }
 
 bool read_fstring(const void *obj, uint32_t at, wchar_t *out, size_t cap) {
@@ -292,12 +303,11 @@ bool state_of(const ZoomCode &c, const ZoomFields &f, const void *state_cls, con
     return true;
 }
 
-void press_zoom_cycle(const ZoomView &v) {
-    const uint8_t *viewport = nullptr;
+void press_zoom_cycle(const void *viewport, const ZoomView &v) {
     const uint8_t *table = nullptr;
     Exec fn = nullptr;
     void *ar = nullptr;
-    if (!modkit::read((const uint8_t *)g_input + g_code.viewport, &viewport) || !viewport) return;
+    if (!viewport) return;
     uint8_t *exec_obj = (uint8_t *)viewport + g_code.viewport_exec;
     if (!modkit::read(exec_obj, &table) || !modkit::read(table + g_code.exec_slot, &fn) || !fn ||
         !modkit::read((const void *)g_code.log_global, &ar) || !ar)
@@ -312,25 +322,34 @@ void press_zoom_cycle(const ZoomView &v) {
     g_in_exec = false;
 }
 
-void check(bool per_frame) {
-    if (!g_ready || !g_engaged || !g_input) return;
-    const uint8_t *viewport = nullptr;
+void check(const void *viewport, bool per_frame) {
+    if (!g_ready || !g_engaged || !viewport) return;
     const void *controller = nullptr;
     ZoomView v;
-    if (!modkit::read((const uint8_t *)g_input + g_code.viewport, &viewport) || !viewport ||
-        !modkit::read(viewport + g_code.viewport_actor, &controller) || !controller ||
+    if (!modkit::read((const uint8_t *)viewport + g_code.viewport_actor, &controller) || !controller ||
         !read_zoom(g_code, g_fields, controller, &v)) {
-        if (zoom_done(g_state, g_held, GetTickCount())) g_engaged = false;
+        if (!g_intercept_cycle && zoom_done(g_state, g_held, GetTickCount())) g_engaged = false;
         return;
     }
     if (per_frame) zoom_watch(g_state, v.fov);
+    // handle a post-reload re-zoom queued in Hands.CurrentTransitionSequence before WeaponZoomingIn ever starts
+    if (const void *hands = active_hands(g_code, g_fields, controller)) {
+        if (!g_held) {
+            if (check_queued_rezoom(g_fields, hands, true) && g_logged_presses < kLoggedPresses) {
+                g_logged_presses++;
+                modkit::log::line(1, "zoom hold: cancelled queued post-reload re-zoom");
+            }
+        } else if (v.phase == ZoomPhase::unzoomed && check_queued_rezoom(g_fields, hands, false)) {
+            return;
+        }
+    }
     const uint32_t now = GetTickCount();
     switch (zoom_step(g_state, g_held, v, now)) {
     case ZoomStep::press:
-        press_zoom_cycle(v);
+        press_zoom_cycle(viewport, v);
         break;
     case ZoomStep::settled:
-        if (zoom_done(g_state, g_held, now)) g_engaged = false;
+        if (!g_intercept_cycle && zoom_done(g_state, g_held, now)) g_engaged = false;
         break;
     case ZoomStep::gave_up:
         if (!g_gave_up_logged) {
@@ -339,7 +358,7 @@ void check(bool per_frame) {
                               "waiting for the button", (unsigned)kMaxPresses, phase_name(v.phase),
                               g_held ? "down" : "up");
         }
-        if (!g_held) g_engaged = false;
+        if (!g_held && !g_intercept_cycle) g_engaged = false;
         break;
     case ZoomStep::wait:
         break;
@@ -363,7 +382,7 @@ void zoom_frame(const void *viewport) {
                               (unsigned)kHoldLostFrames, (unsigned long)(GetTickCount() - g_last_hold_at),
                               (unsigned long)g_hold_events);
     }
-    check(true);
+    check(viewport, true);
     reticle_frame(viewport);
 }
 
@@ -427,10 +446,19 @@ void zoom_watch_reset(HoldState &s) {
     s.last_fov = NAN;
     s.steady = 0;
     s.sent = false;
+    s.released = false;
+}
+
+void zoom_mark_released(HoldState &s, uint32_t now_ms) {
+    s.released = true;
+    s.released_at_ms = now_ms;
 }
 
 bool zoom_done(const HoldState &s, bool held, uint32_t now_ms) {
-    return !held && (!s.sent || now_ms - s.last_press_ms >= kLingerMs);
+    if (held) return false;
+    if (s.sent && now_ms - s.last_press_ms < kLingerMs) return false;
+    if (s.released && now_ms - s.released_at_ms < kLingerMs) return false;
+    return true;
 }
 
 void zoom_watch(HoldState &s, float fov) {
@@ -442,6 +470,12 @@ ZoomStep zoom_step(HoldState &s, bool held, const ZoomView &v, uint32_t now_ms) 
     if (held != s.last_held) {
         s.last_held = held;
         s.presses = 0;
+        if (held) {
+            s.released = false;
+        } else {
+            s.released = true;
+            s.released_at_ms = now_ms;
+        }
     }
     const bool matched = held ? (v.phase == ZoomPhase::zoomed || v.phase == ZoomPhase::zooming_in)
                               : (v.phase == ZoomPhase::unzoomed);
@@ -451,13 +485,43 @@ ZoomStep zoom_step(HoldState &s, bool held, const ZoomView &v, uint32_t now_ms) 
         return ZoomStep::settled;
     }
     if (v.phase == ZoomPhase::zooming_in || v.phase == ZoomPhase::zooming_out) return ZoomStep::wait;
-    if (s.presses >= kMaxPresses) return ZoomStep::gave_up;
+    // only give up while held (for non-zoomable weapons); a zoomed weapon with the button up must keep trying past reloads
+    if (held && s.presses >= kMaxPresses) return ZoomStep::gave_up;
     const bool at_rest = s.steady >= kSteadyFrames || (v.phase == ZoomPhase::unzoomed && v.fov == v.default_fov);
     if (!at_rest || (s.pressed && now_ms - s.last_press_ms < kRetryMs)) return ZoomStep::wait;
     s.pressed = s.sent = true;
     s.last_press_ms = now_ms;
     s.presses++;
     return ZoomStep::press;
+}
+
+bool check_queued_rezoom(const ZoomFields &f, const void *hands, bool cancel) {
+    if (!f.has_transition_seq || !hands) return false;
+    uint8_t *seq = (uint8_t *)hands + f.transition_seq;
+    uint64_t *data = nullptr;
+    int32_t num = 0, max = 0, next = -1;
+    if (!modkit::read(seq + f.seq_state_names, &data) || !modkit::read(seq + f.seq_state_names + 4, &num) ||
+        !modkit::read(seq + f.seq_state_names + 8, &max) || !modkit::read(seq + f.seq_next_index, &next))
+        return false;
+    if (!data || num <= 0 || num > 16 || num > max || next < 0 || next >= num) return false;
+    for (int32_t i = next; i < num; i++) {
+        uint64_t name = 0;
+        if (!modkit::read(data + i, &name)) return false;
+        if (name != f.name_zooming_in) continue;
+        // only rewrite a post-reload re-zoom tail: WeaponZoomingIn at the end or followed by WeaponZoomedIdling
+        if (i + 1 < num) {
+            uint64_t after = 0;
+            if (!modkit::read(data + i + 1, &after) || after != f.name_zoomed_idling) return false;
+        }
+        if (cancel) {
+            const int32_t new_num = i + 1;
+            if (!write_mem(data + i, &f.name_weapon_idling, sizeof f.name_weapon_idling) ||
+                !write_mem(seq + f.seq_state_names + 4, &new_num, sizeof new_num))
+                return false;
+        }
+        return true;
+    }
+    return false;
 }
 
 bool read_zoom(const ZoomCode &c, const ZoomFields &f, const void *controller, ZoomView *out) {
@@ -534,17 +598,42 @@ bool zoom_lookup(const ZoomCode &c, ZoomFields *out, char *why, size_t n) {
                 snprintf(why, n, "two zoom states resolved to the same object (%p)", states[i]);
                 return false;
             }
-    return offset_of(c, controller, L"Pawn", &out->pawn, why, n) &&
-           offset_of(c, out->shock_pawn, L"Hands", &out->hands, why, n) &&
-           offset_of(c, out->hands_class, L"CurrentHoldable", &out->holdable, why, n) &&
-           offset_of(c, out->controller, L"DesiredFOV", &out->desired_fov, why, n) &&
-           offset_of(c, out->controller, L"DefaultFOV", &out->default_fov, why, n) &&
-           bool_offset_of(c, out->shock_player, L"bReticleDisabled", &out->reticle_disabled,
-                          &out->reticle_disabled_mask, why, n) &&
-           offset_of(c, out->flash_gui, L"PlayingMovies", &out->playing_movies, why, n) &&
-           offset_of(c, out->flash_movie, L"Filename", &out->flash_filename, why, n) &&
-           offset_of(c, out->flash_movie, L"PCFilename", &out->flash_pc_filename, why, n) &&
-           offset_of(c, out->flash_movie, L"movie_interface", &out->flash_movie_iface, why, n);
+    if (!offset_of(c, controller, L"Pawn", &out->pawn, why, n) ||
+        !offset_of(c, out->shock_pawn, L"Hands", &out->hands, why, n) ||
+        !offset_of(c, out->hands_class, L"CurrentHoldable", &out->holdable, why, n) ||
+        !offset_of(c, out->controller, L"DesiredFOV", &out->desired_fov, why, n) ||
+        !offset_of(c, out->controller, L"DefaultFOV", &out->default_fov, why, n) ||
+        !bool_offset_of(c, out->shock_player, L"bReticleDisabled", &out->reticle_disabled,
+                        &out->reticle_disabled_mask, why, n) ||
+        !offset_of(c, out->flash_gui, L"PlayingMovies", &out->playing_movies, why, n) ||
+        !offset_of(c, out->flash_movie, L"Filename", &out->flash_filename, why, n) ||
+        !offset_of(c, out->flash_movie, L"PCFilename", &out->flash_pc_filename, why, n) ||
+        !offset_of(c, out->flash_movie, L"movie_interface", &out->flash_movie_iface, why, n))
+        return false;
+
+    // optional: resolve Hands.CurrentTransitionSequence so post-reload re-zooms can be cancelled cleanly
+    char ignored[64];
+    const void *object_cls = find(class_cls, kAnyPackage, L"Object", 0);
+    const void *struct_cls = find(class_cls, kAnyPackage, L"Struct", 0);
+    const void *st_idle = nullptr;
+    if (object_cls && struct_cls && offset_of(c, object_cls, L"Name", &out->object_name, ignored, sizeof ignored) &&
+        offset_of(c, out->hands_class, L"CurrentTransitionSequence", &out->transition_seq, ignored, sizeof ignored) &&
+        state_of(c, *out, state_cls, out->hands_class, L"WeaponIdling", &st_idle, ignored, sizeof ignored)) {
+        const void *seq_struct = find(struct_cls, out->hands_class, L"StateTransitionSequence", 0);
+        if (seq_struct &&
+            offset_of(c, seq_struct, L"StateNames", &out->seq_state_names, ignored, sizeof ignored) &&
+            offset_of(c, seq_struct, L"NextStateIndex", &out->seq_next_index, ignored, sizeof ignored) &&
+            out->seq_state_names == 8 && out->seq_next_index == out->seq_state_names + 12 &&
+            modkit::read((const uint8_t *)out->state_zooming_in + out->object_name, &out->name_zooming_in) &&
+            modkit::read((const uint8_t *)out->state_zoomed_idling + out->object_name, &out->name_zoomed_idling) &&
+            modkit::read((const uint8_t *)st_idle + out->object_name, &out->name_weapon_idling) &&
+            out->name_zooming_in && out->name_zoomed_idling && out->name_weapon_idling &&
+            out->name_zooming_in != out->name_zoomed_idling && out->name_zooming_in != out->name_weapon_idling &&
+            out->name_zoomed_idling != out->name_weapon_idling) {
+            out->has_transition_seq = true;
+        }
+    }
+    return true;
 }
 
 void **zoom_runner_orig() { return &g_runner_orig; }
@@ -558,8 +647,13 @@ void zoom_use(const ZoomCode &code, bool intercept_cycle, bool hide_reticle, int
     g_intercept_cycle = intercept_cycle;
     g_hide_reticle = hide_reticle;
     g_reticle_scale = clamp_reticle_scale(reticle_scale);
+    g_state = {};
     g_looked_up = false;
     g_ready = false;
+    g_held = false;
+    g_engaged = false;
+    g_gave_up_logged = false;
+    g_logged_presses = 0;
     g_lookup_controller = nullptr;
     g_reticle = {};
     InterlockedExchangePointer(&g_hud_movie, nullptr);
@@ -572,9 +666,14 @@ void zoom_use(const ZoomCode &code, bool intercept_cycle, bool hide_reticle, int
 }
 
 void __fastcall zoom_runner(void *input, void *edx, const wchar_t *cmd, void *ar) {
-    if (!g_used || g_in_exec || !is_zoom_command(cmd, g_intercept_cycle))
+    if (!g_used || g_in_exec || !is_zoom_command(cmd, g_intercept_cycle)) {
+        // when ZoomCycle stays a separate toggle, pressing it hands zoom ownership back to the toggle immediately
+        if (g_used && !g_in_exec && !g_intercept_cycle && is_zoom_command(cmd, true)) {
+            int act = 0;
+            if (modkit::read((const uint8_t *)input + g_code.action, &act) && act == 1) g_engaged = false;
+        }
         return ((Runner)g_runner_orig)(input, edx, cmd, ar);
-    g_input = input;
+    }
     g_thread = GetCurrentThreadId();
     ensure_lookup(true, nullptr);
     int action = 0;
@@ -582,6 +681,7 @@ void __fastcall zoom_runner(void *input, void *edx, const wchar_t *cmd, void *ar
     const uint32_t now = GetTickCount();
     if (action == 1) {
         if (!g_engaged) zoom_watch_reset(g_state);
+        g_state.released = false;
         g_held = g_engaged = true;
         g_gave_up_logged = false;
         g_pressed_at = g_last_hold_at = now;
@@ -596,13 +696,15 @@ void __fastcall zoom_runner(void *input, void *edx, const wchar_t *cmd, void *ar
     } else if (action == 3) {
         g_held = false;
         g_gave_up_logged = false;
+        if (g_engaged) zoom_mark_released(g_state, now);
         modkit::log::line(1, "ZoomHold up after %lu ms, %lu frames, %lu hold events, the longest gap %lu ms",
                           (unsigned long)(now - g_pressed_at), (unsigned long)g_polls, (unsigned long)g_hold_events,
                           (unsigned long)g_hold_gap);
     } else {
         return;
     }
-    check(false);
+    const void *viewport = nullptr;
+    if (modkit::read((const uint8_t *)input + g_code.viewport, &viewport) && viewport) check(viewport, false);
 }
 
 uint32_t __fastcall zoom_tick(void *viewport, void *edx, uint32_t a1, uint32_t a2) {

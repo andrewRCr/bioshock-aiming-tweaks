@@ -66,6 +66,25 @@ void a_release_waits_for_the_view_to_hold_still() {
     CHECK(zoom_step(s, false, kZoomed, 1000) == ZoomStep::press);
 }
 
+void unzoom_retries_past_max_presses_and_linger_counts_from_release() {
+    HoldState s = at_rest(75.0f);
+    uint32_t t = 1000;
+    for (uint32_t i = 0; i < kMaxPresses; i++, t += kRetryMs)
+        CHECK(zoom_step(s, true, kUnzoomed, t) == ZoomStep::press);
+    CHECK(zoom_step(s, true, kUnzoomed, t) == ZoomStep::gave_up);
+    // releasing while zoomed keeps retrying past kMaxPresses (e.g., long reload)
+    t += 11 * kRetryMs;
+    for (uint32_t i = 0; i < kMaxPresses + 4; i++, t += kRetryMs)
+        CHECK(zoom_step(s, false, kZoomed, t) == ZoomStep::press);
+    // releasing after a long hold lingers kLingerMs from the release timestamp
+    HoldState s2 = at_rest(75.0f);
+    CHECK(zoom_step(s2, true, kUnzoomed, 1000) == ZoomStep::press);
+    CHECK(zoom_step(s2, false, kUnzoomed, 10000) == ZoomStep::settled);
+    CHECK(!zoom_done(s2, false, 10000));
+    CHECK(!zoom_done(s2, false, 10000 + kLingerMs - 1));
+    CHECK(zoom_done(s2, false, 10000 + kLingerMs));
+}
+
 void read_zoom_maps_all_five_hands_states() {
     reset_game();
     const ZoomFields f = fields();
@@ -102,6 +121,9 @@ void the_lookups_find_fields_and_states() {
           f.state_zoomed_firing == &g_state_zoomed_firing &&
           f.state_post_zoomed_firing == &g_state_post_zoomed_firing &&
           f.state_zooming_out == &g_state_zooming_out);
+    CHECK(f.has_transition_seq && f.transition_seq == kTransitionSeq && f.seq_state_names == kSeqStateNames &&
+          f.seq_next_index == kSeqNextIndex && f.name_zooming_in == kNameZoomingIn &&
+          f.name_zoomed_idling == kNameZoomedIdling && f.name_weapon_idling == kNameWeaponIdling);
 }
 
 void run(const wchar_t *cmd, int action) {
@@ -115,8 +137,6 @@ void tick() {
 }
 
 void use(bool intercept_cycle, bool hide_reticle = true, int reticle_scale = 100) {
-    if (g_execed)
-        while (GetTickCount() - g_last_exec_at <= kLingerMs) Sleep(20);
     *zoom_runner_orig() = (void *)fake_runner;
     *zoom_tick_orig() = (void *)fake_tick;
     *flash_display_orig() = (void *)fake_flash_display;
@@ -172,6 +192,48 @@ void release_during_zoom_in_waits_for_zoomed_and_steady() {
     CHECK(g_exec_count == 2 && !wcscmp(g_execs[1], L"ZoomCycle"));
 }
 
+void separate_zoom_cycle_toggle_yields_ownership_when_not_intercepting() {
+    use(false);
+    run(L"ZoomHold", 1);
+    run(L"ZoomHold", 3);
+    CHECK(g_exec_count == 1);
+    run(L"ZoomCycle", 1);
+    CHECK(g_passed_count == 1);
+    set_hands_state(&g_state_zoomed_idling);
+    put(g_controller, kDesiredFov, 40.0f);
+    for (uint32_t i = 0; i <= kSteadyFrames + 2; i++) tick();
+    CHECK(g_exec_count == 1);
+}
+
+void queued_post_reload_rezoom_is_cancelled_on_release_and_kept_while_held() {
+    use(true);
+    g_seq_names[0] = kNameZoomingOut;
+    g_seq_names[1] = kNameReloading;
+    g_seq_names[2] = kNameZoomingIn;
+    g_seq_names[3] = kNameZoomedIdling;
+    put(g_hands, kTransitionSeq + kSeqStateNames, (void *)g_seq_names);
+    put(g_hands, kTransitionSeq + kSeqStateNames + 4, (int32_t)4);
+    put(g_hands, kTransitionSeq + kSeqStateNames + 8, (int32_t)8);
+    put(g_hands, kTransitionSeq + kSeqNextIndex, (int32_t)2);
+
+    run(L"ZoomHold", 1);
+    CHECK(g_exec_count == 0);
+    for (int i = 0; i < 4; i++) tick();
+    CHECK(g_exec_count == 0 && g_seq_names[2] == kNameZoomingIn &&
+          get<int32_t>(g_hands, kTransitionSeq + kSeqStateNames + 4) == 4);
+
+    run(L"ZoomHold", 3);
+    CHECK(g_exec_count == 0 && g_seq_names[2] == kNameWeaponIdling &&
+          get<int32_t>(g_hands, kTransitionSeq + kSeqStateNames + 4) == 3);
+
+    g_seq_names[0] = kNameZoomingIn;
+    g_seq_names[1] = kNameZoomedIdling;
+    put(g_hands, kTransitionSeq + kSeqStateNames + 4, (int32_t)2);
+    put(g_hands, kTransitionSeq + kSeqNextIndex, (int32_t)1);
+    CHECK(!check_queued_rezoom(fields(), &g_hands, true));
+    CHECK(g_seq_names[0] == kNameZoomingIn && get<int32_t>(g_hands, kTransitionSeq + kSeqStateNames + 4) == 2);
+}
+
 void reticle_step_tracks_ownership_and_preserves_external_hide() {
     ReticleState s{};
     const int p1 = 1, p2 = 2;
@@ -195,8 +257,6 @@ void reticle_step_tracks_ownership_and_preserves_external_hide() {
 }
 
 void tick_hides_reticle_for_pistol_and_machine_gun_without_runner() {
-    if (g_execed)
-        while (GetTickCount() - g_last_exec_at <= kLingerMs) Sleep(20);
     *zoom_runner_orig() = (void *)fake_runner;
     *zoom_tick_orig() = (void *)fake_tick;
     zoom_use(code(), false, true);
@@ -360,12 +420,15 @@ const modkit::test::Case kCases[] = {
     CASE(the_button_down_unzoomed_presses_at_once),
     CASE(transitions_wait_before_pressing),
     CASE(a_release_waits_for_the_view_to_hold_still),
+    CASE(unzoom_retries_past_max_presses_and_linger_counts_from_release),
     CASE(read_zoom_maps_all_five_hands_states),
     CASE(the_lookups_find_fields_and_states),
+    CASE(queued_post_reload_rezoom_is_cancelled_on_release_and_kept_while_held),
     CASE(tick_forwards_args_and_return_value),
     CASE(other_bindings_pass_through),
     CASE(intercept_zoom_cycle_handles_plain_zoom_cycle_as_hold),
     CASE(release_during_zoom_in_waits_for_zoomed_and_steady),
+    CASE(separate_zoom_cycle_toggle_yields_ownership_when_not_intercepting),
     CASE(reticle_step_tracks_ownership_and_preserves_external_hide),
     CASE(tick_hides_reticle_for_pistol_and_machine_gun_without_runner),
     CASE(crossbow_cutscene_pawn_swap_and_setting_off_leave_reticle_alone),

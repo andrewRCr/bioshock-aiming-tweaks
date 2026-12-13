@@ -15,6 +15,7 @@
 
 namespace fakes {
 
+constexpr uint32_t kNameAt = 0x28;
 constexpr uint32_t kClassAt = 0x30;
 constexpr uint32_t kParentAt = 0x40;
 constexpr uint32_t kChildOfSlot = 0x120;
@@ -51,7 +52,10 @@ inline Obj g_meta, g_object, g_field_class, g_struct_class, g_state_class, g_act
     g_other_class, g_flash_gui_class, g_flash_movie_class;
 
 inline Obj g_state_idling, g_state_zooming_in, g_state_zoomed_idling, g_state_zoomed_firing,
-    g_state_post_zoomed_firing, g_state_zooming_out;
+    g_state_post_zoomed_firing, g_state_zooming_out, g_seq_struct;
+inline uint64_t g_seq_names[8];
+constexpr uint64_t kNameZoomingOut = 0x2001, kNameReloading = 0x2002, kNameZoomingIn = 0x2003,
+                   kNameZoomedIdling = 0x2004, kNameWeaponIdling = 0x2005;
 inline Obj g_flash_gui, g_hud_movie_obj, g_radial_movie_obj;
 
 struct Field {
@@ -68,12 +72,18 @@ inline Field g_fields[] = {{&g_controller_class, L"Pawn", {}},
                            {&g_flash_gui_class, L"PlayingMovies", {}},
                            {&g_flash_movie_class, L"Filename", {}},
                            {&g_flash_movie_class, L"PCFilename", {}},
-                           {&g_flash_movie_class, L"movie_interface", {}}};
+                           {&g_flash_movie_class, L"movie_interface", {}},
+                           {&g_object, L"Name", {}},
+                           {&g_hands_class, L"CurrentTransitionSequence", {}},
+                           {&g_seq_struct, L"StateNames", {}},
+                           {&g_seq_struct, L"NextStateIndex", {}}};
 constexpr uint32_t kPawn = 0x50, kHands = 0x54, kHoldable = 0x58, kDesiredFov = 0x60, kDefaultFov = 0x64,
                    kReticleDisabled = 0x70, kReticleDisabledMask = 0x08, kPlayingMovies = 0x80, kFlashFilename = 0x90,
-                   kFlashPcFilename = 0xa0, kFlashMovieIface = 0xb0;
-constexpr uint32_t kFieldAts[] = {kPawn,         kHands,          kHoldable,        kDesiredFov,      kDefaultFov,
-                                  kReticleDisabled, kPlayingMovies, kFlashFilename, kFlashPcFilename, kFlashMovieIface};
+                   kFlashPcFilename = 0xa0, kFlashMovieIface = 0xb0, kTransitionSeq = 0xd0, kSeqStateNames = 0x08,
+                   kSeqNextIndex = 0x14;
+constexpr uint32_t kFieldAts[] = {kPawn,          kHands,          kHoldable,       kDesiredFov,      kDefaultFov,
+                                  kReticleDisabled, kPlayingMovies, kFlashFilename, kFlashPcFilename, kFlashMovieIface,
+                                  kNameAt,        kTransitionSeq,  kSeqStateNames,  kSeqNextIndex};
 
 struct Named {
     const Obj *cls;
@@ -82,6 +92,7 @@ struct Named {
     const Obj *obj;
 };
 inline Named g_objects[] = {
+    {&g_meta, nullptr, L"Object", &g_object},
     {&g_meta, nullptr, L"Controller", &g_controller_class},
     {&g_meta, nullptr, L"PlayerController", &g_player_controller_class},
     {&g_meta, nullptr, L"ShockPawn", &g_shock_pawn_class},
@@ -95,7 +106,10 @@ inline Named g_objects[] = {
     {&g_meta, nullptr, L"FlashGUIController", &g_flash_gui_class},
     {&g_meta, nullptr, L"FlashMovie", &g_flash_movie_class},
     {&g_flash_movie_class, nullptr, L"HUD", &g_hud_movie_obj},
+    {&g_meta, nullptr, L"Struct", &g_struct_class},
     {&g_meta, nullptr, L"State", &g_state_class},
+    {&g_struct_class, &g_hands_class, L"StateTransitionSequence", &g_seq_struct},
+    {&g_state_class, &g_hands_class, L"WeaponIdling", &g_state_idling},
     {&g_state_class, &g_hands_class, L"WeaponZoomingIn", &g_state_zooming_in},
     {&g_state_class, &g_hands_class, L"WeaponZoomedIdling", &g_state_zoomed_idling},
     {&g_state_class, &g_hands_class, L"WeaponZoomedFiring", &g_state_zoomed_firing},
@@ -248,12 +262,18 @@ inline void reset_game() {
     make_state(g_state_zoomed_firing);
     make_state(g_state_post_zoomed_firing);
     make_state(g_state_zooming_out);
+    put(g_state_idling, kNameAt, kNameWeaponIdling);
+    put(g_state_zooming_in, kNameAt, kNameZoomingIn);
+    put(g_state_zoomed_idling, kNameAt, kNameZoomedIdling);
+    g_seq_struct = {};
+    memset(g_seq_names, 0, sizeof g_seq_names);
     for (size_t i = 0; i < sizeof g_fields / sizeof *g_fields; i++) {
         g_fields[i].field = {};
         put(g_fields[i].field, kFieldOffsetAt, kFieldAts[i]);
     }
     put(g_fields[5].field, kBoolBitMaskAt, kReticleDisabledMask);
     g_controller = g_pawn = g_pawn2 = g_hands = g_weapon = g_state_frame = {};
+    put(g_hands, kTransitionSeq + kSeqNextIndex, (int32_t)-1);
     put(g_controller, kClassAt, (const void *)&g_player_controller_class);
     put(g_controller, kPawn, (const void *)&g_pawn);
     put(g_controller, kDesiredFov, 75.0f);

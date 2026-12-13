@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.1 (2026-12-13)
+
+- **Both games:** fixed reloading while zoomed leaving zoom stuck on (or briefly blending back into ADS when the reload
+  finished) after releasing the zoom button. The mod now cancels the queued post-reload `WeaponZoomingIn` transition in
+  `Hands` / `RightHand`'s `CurrentTransitionSequence` so the weapon transitions straight into hip-fire `WeaponIdling`
+  when the button is up, while preserving smooth native re-zoom (without mid-reload `ZoomCycle` retries) when you keep
+  holding zoom through the reload.
+- **Both games:** kept hold-to-zoom active across long animations when `InterceptZoomCycle=1`, removed the retry give-up
+  cap on unzooming a zoomed weapon, and measured the `InterceptZoomCycle=0` release linger window (`6 s`) from button
+  release (yielding immediately if a separate `ZoomCycle` toggle key is pressed).
+
 ## 1.1.0 (2026-12-12)
 
 - **Renamed from `ZoomHold` to `AimingTweaks`** (`BS1LE_AimingTweaks.asi` and `BS2LE_AimingTweaks.asi`, config
