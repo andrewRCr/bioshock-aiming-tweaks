@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.2 (2026-12-14)
+
+- **BioShock 2: Legacy Edition:** added per-process named events (`Local\AimingTweaks.ZoomHold.<pid>` and, when
+  `ReticleScale` is not `100`, `Local\AimingTweaks.ReticleScale.<pid>`) published once hooks are installed, so other
+  mods loaded in the same process can detect which features are active.
+
 ## 1.1.1 (2026-12-13)
 
 - **Both games:** fixed reloading while zoomed leaving zoom stuck on (or briefly blending back into ADS when the reload

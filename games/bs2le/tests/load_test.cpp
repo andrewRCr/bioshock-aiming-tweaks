@@ -58,8 +58,12 @@ void a_program_without_the_games_code_is_refused() {
     if (!as_game()) return modkit::test::skip("run under a name the .asi takes for the game");
     char text[4096];
     CHECK(load_and_read_log(nullptr, text, sizeof text));
-    CHECK(strstr(text, "AimingTweaks 1.1.1, for BioShock 2: Legacy Edition (modkit 0."));
+    CHECK(strstr(text, "AimingTweaks 1.1.2, for BioShock 2: Legacy Edition (modkit 0."));
     CHECK(strstr(text, "the game's code isn't as the mod knows it (") && strstr(text, "); nothing changed"));
+    wchar_t ev_name[96];
+    swprintf(ev_name, sizeof ev_name / sizeof *ev_name, L"Local\\AimingTweaks.ZoomHold.%lu",
+             (unsigned long)GetCurrentProcessId());
+    CHECK(!OpenEventW(SYNCHRONIZE, FALSE, ev_name));
     if (!strstr(text, "isn't as the mod knows it")) printf("      log:\n%s\n", text);
 }
 
@@ -68,6 +72,10 @@ void enabled_0_stops_before_patching() {
     char text[4096];
     CHECK(load_and_read_log("[AimingTweaks]\r\nEnabled=0\r\n", text, sizeof text));
     CHECK(strstr(text, "disabled in the ini (Enabled=0); nothing changed") && !strstr(text, "the game's code"));
+    wchar_t ev_name[96];
+    swprintf(ev_name, sizeof ev_name / sizeof *ev_name, L"Local\\AimingTweaks.ZoomHold.%lu",
+             (unsigned long)GetCurrentProcessId());
+    CHECK(!OpenEventW(SYNCHRONIZE, FALSE, ev_name));
 }
 
 void another_program_gets_no_log() {

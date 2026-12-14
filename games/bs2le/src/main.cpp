@@ -11,10 +11,11 @@
 
 namespace {
 
-constexpr const char *kVersion = "1.1.1";
+constexpr const char *kVersion = "1.1.2";
 
 HMODULE g_module;
 DWORD g_loaded_at;
+ActiveEvents g_active_events;
 
 void start() {
     wchar_t exe[MAX_PATH], ini[MAX_PATH], log_path[MAX_PATH];
@@ -42,6 +43,7 @@ void start() {
         modkit::log::line(1, "checked the game's code %lu ms after the .asi was loaded", GetTickCount() - g_loaded_at);
     log_installed(in);
     if (in.installed) {
+        g_active_events = publish_active(in);
         HMODULE pinned;
         GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
                            (LPCWSTR)(void *)start, &pinned);

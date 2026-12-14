@@ -80,6 +80,15 @@ bool one_offset(const uint8_t *code, const uint32_t (&at)[N], uint32_t *out, cha
     return true;
 }
 
+// a signaled manual-reset named event scoped to this process, so other modules can detect an active feature
+void *create_feature_event(const wchar_t *feature) {
+    wchar_t name[96];
+    const int n = swprintf(name, sizeof name / sizeof *name, L"Local\\AimingTweaks.%ls.%lu", feature,
+                           (unsigned long)GetCurrentProcessId());
+    if (n <= 0 || (size_t)n >= sizeof name / sizeof *name) return nullptr;
+    return CreateEventW(nullptr, TRUE, TRUE, name);
+}
+
 }  // namespace
 
 bool is_game(const wchar_t *exe_path) {
@@ -229,4 +238,12 @@ void log_installed(const Installed &in) {
         modkit::log::line(1, "found the game's code in %u ms, %s: aiming tweaks ready (%s%s)", (unsigned)in.find_ms,
                           build, in.intercept_zoom_cycle ? "ZoomHold and ZoomCycle" : "ZoomHold only", scale);
     }
+}
+
+ActiveEvents publish_active(const Installed &in) {
+    ActiveEvents ev{};
+    if (!in.installed) return ev;
+    ev.zoom_hold = create_feature_event(L"ZoomHold");
+    if (in.reticle_scale != 100) ev.reticle_scale = create_feature_event(L"ReticleScale");
+    return ev;
 }

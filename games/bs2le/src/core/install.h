@@ -45,3 +45,13 @@ Installed install(uint8_t *base, bool intercept_zoom_cycle, int reticle_scale = 
 
 /// write install's outcome to the log
 void log_installed(const Installed &in);
+
+/// per-process named event handles advertising which features are active
+struct ActiveEvents {
+    void *zoom_hold;     ///< manual-reset event Local\AimingTweaks.ZoomHold.<pid>, or null
+    void *reticle_scale; ///< manual-reset event Local\AimingTweaks.ReticleScale.<pid>, or null
+};
+
+/// create signaled per-process named events for the features that install activated. returns null handles when
+/// !in.installed, and leaves reticle_scale null when reticle scaling is off (100).
+ActiveEvents publish_active(const Installed &in);

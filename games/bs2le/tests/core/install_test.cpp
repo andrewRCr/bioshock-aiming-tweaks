@@ -5,6 +5,7 @@
 #include <windows.h>
 
 #include <stdlib.h>
+#include <wchar.h>
 
 #include "../../../../tests/pe_image.h"
 #include "arc-modkit/check.h"
@@ -253,6 +254,48 @@ void other_programs_are_not() {
     CHECK(!is_game(L"C:\\Bioshock2HD\\launcher.exe"));
 }
 
+bool event_is_signaled(const wchar_t *feature) {
+    wchar_t name[96];
+    swprintf(name, sizeof name / sizeof *name, L"Local\\AimingTweaks.%ls.%lu", feature,
+             (unsigned long)GetCurrentProcessId());
+    HANDLE h = OpenEventW(SYNCHRONIZE, FALSE, name);
+    if (!h) return false;
+    const bool signaled = WaitForSingleObject(h, 0) == WAIT_OBJECT_0;
+    CloseHandle(h);
+    return signaled;
+}
+
+void publish_active_creates_nothing_when_not_installed() {
+    Installed in{};
+    in.reticle_scale = 60;
+    const ActiveEvents ev = publish_active(in);
+    CHECK(!ev.zoom_hold && !ev.reticle_scale);
+    CHECK(!event_is_signaled(L"ZoomHold") && !event_is_signaled(L"ReticleScale"));
+}
+
+void publish_active_signals_zoom_hold_only_when_reticle_scale_is_off() {
+    Installed in{};
+    in.installed = true;
+    in.reticle_scale = 100;
+    const ActiveEvents ev = publish_active(in);
+    CHECK(ev.zoom_hold && !ev.reticle_scale);
+    CHECK(event_is_signaled(L"ZoomHold") && !event_is_signaled(L"ReticleScale"));
+    CloseHandle(ev.zoom_hold);
+    CHECK(!event_is_signaled(L"ZoomHold"));
+}
+
+void publish_active_signals_both_when_reticle_scale_is_on() {
+    Installed in{};
+    in.installed = true;
+    in.reticle_scale = 60;
+    const ActiveEvents ev = publish_active(in);
+    CHECK(ev.zoom_hold && ev.reticle_scale);
+    CHECK(event_is_signaled(L"ZoomHold") && event_is_signaled(L"ReticleScale"));
+    CloseHandle(ev.zoom_hold);
+    CloseHandle(ev.reticle_scale);
+    CHECK(!event_is_signaled(L"ZoomHold") && !event_is_signaled(L"ReticleScale"));
+}
+
 const modkit::test::Case kCases[] = {
     CASE(the_copy_is_moved_and_relocated),
     CASE(the_zoom_code_is_found_and_checks_out),
@@ -267,6 +310,9 @@ const modkit::test::Case kCases[] = {
     CASE(another_timestamp_alone_still_installs),
     CASE(the_games_names_are_taken),
     CASE(other_programs_are_not),
+    CASE(publish_active_creates_nothing_when_not_installed),
+    CASE(publish_active_signals_zoom_hold_only_when_reticle_scale_is_off),
+    CASE(publish_active_signals_both_when_reticle_scale_is_on),
 };
 
 }  // namespace
