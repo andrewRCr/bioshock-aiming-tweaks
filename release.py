@@ -38,7 +38,7 @@ GAMES = {
     },
     'bs2le': {
         'name': 'BS2LE_AimingTweaks',
-        'tested_dll': 'a895dc95fcc349149b19f26915122ee3f71f1d98ecb3806815e9dd253b624255',
+        'tested_dll': '76b02f6afcb173cbf61f53f6003d1e38391db0e915072a5c3e54e650098423e5',
         'extract_note': (
             b"Extract everything here into BioShock 2 Remastered's folder (the folder containing\r\n"
             b"Build\\Final\\Bioshock2HD.exe). If Build\\Final\\ already has an ASI loader, you can\r\n"

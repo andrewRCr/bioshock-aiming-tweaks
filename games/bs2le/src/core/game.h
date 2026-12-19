@@ -28,24 +28,28 @@ namespace bs2le {
 /// the executable's preferred base, for the log's addresses
 inline constexpr uintptr_t kPreferredBase = 0x10900000;
 
-/// a build the tests cover: its PE timestamp and Steam build
+/// a build the tests cover: its PE timestamp and label for the log
 struct Build {
-    uint32_t timestamp;    ///< the executable's PE timestamp
-    uint32_t steam_build;  ///< Steam's build number
+    uint32_t timestamp;  ///< the executable's PE timestamp
+    const char *label;   ///< the build's name in the log
 };
 
 /// the builds the tests cover, for the log
-inline constexpr Build kBuilds[] = {{0x6b187876, 27295546}, {0x6b1c6936, 27329463}};
+inline constexpr Build kBuilds[] = {
+    {0x6b187876, "Steam build 27295546"},
+    {0x6b1c6936, "Steam build 27329463"},
+    {0x6b1b2546, "Epic build"},
+};
 
 /// UWindowsViewport::UpdateInput prologue (0x11542c50, thiscall, ret 8): runs once per frame on the game thread in both
 /// keyboard-and-mouse and controller modes
 inline constexpr const char *kTickAnchor =
     "55 8b ec 6a ff 68 ?? ?? ?? ?? 64 a1 00 00 00 00 50 64 89 25 00 00 00 00 81 ec 90 03 00 00 "
-    "a1 ?? ?? ?? ?? 53 56 8b f1 89 45 94 57 83 be 24 02 00 00 00 74";
-/// the prologue block checked by hash (0x3d bytes, stopping before the first relative call)
-inline constexpr uint32_t kTickLength = 0x3d;
+    "a1 ?? ?? ?? ?? 53 56 8b f1 89 45 94 57";
+/// the prologue block checked by hash (0x32 bytes, stopping before the jz whose encoding differs across storefronts)
+inline constexpr uint32_t kTickLength = 0x32;
 /// the prologue block's hash, with relocated addresses masked
-inline constexpr uint64_t kTickHash = 0x3ec086306d0dc58a;
+inline constexpr uint64_t kTickHash = 0x1858676b1b1971ff;
 /// the 4-byte relocated addresses in the prologue: the SEH handler and the keyboard-and-mouse flag
 inline constexpr uint16_t kTickMasked[] = {0x06, 0x1f};
 /// the first instructions the detour moves: push ebp; mov ebp,esp; push -1; push SEH_handler (no PC-relative operands)

@@ -58,7 +58,7 @@ void a_program_without_the_games_code_is_refused() {
     if (!as_game()) return modkit::test::skip("run under a name the .asi takes for the game");
     char text[4096];
     CHECK(load_and_read_log(nullptr, text, sizeof text));
-    CHECK(strstr(text, "AimingTweaks 1.1.2, for BioShock 2: Legacy Edition (modkit 0."));
+    CHECK(strstr(text, "AimingTweaks 1.1.3, for BioShock 2: Legacy Edition (modkit 0."));
     CHECK(strstr(text, "the game's code isn't as the mod knows it (") && strstr(text, "); nothing changed"));
     wchar_t ev_name[96];
     swprintf(ev_name, sizeof ev_name / sizeof *ev_name, L"Local\\AimingTweaks.ZoomHold.%lu",

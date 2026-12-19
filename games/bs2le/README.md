@@ -1,7 +1,7 @@
 # Aiming Tweaks: BioShock 2 (Legacy Edition)
 
 Aiming Tweaks for BioShock 2: Legacy Edition makes zoom (aiming down sights) a hold instead of a toggle for both mouse
-and controller, and adds optional runtime crosshair scaling. Version 1.1.2.
+and controller, and adds optional runtime crosshair scaling. Version 1.1.3.
 
 - **Hold to zoom.** Watches the weapon's live zoom state each frame and sends `ZoomCycle` only when it disagrees with
   the button.
@@ -35,7 +35,7 @@ install a DLL. The differences are:
 ## Requirements
 
 - BioShock 2: Legacy Edition (`Build/Final/Bioshock2HD.exe`), on Windows or Linux through Proton. Tests check Steam
-  builds 27295546 and 27329463.
+  builds 27295546 and 27329463 and the Epic build (`PE timestamp 6b1b2546`).
 - Ultimate ASI Loader (32-bit), bundled as `dinput8.dll` in the release zip.
 
 ## Install and remove
@@ -71,10 +71,10 @@ To remove it, delete `BS2LE_AimingTweaks.asi`, `BS2LE_AimingTweaks.ini`, and `BS
 
 ## Tested with
 
-Version 1.1.2, on Steam build 27329463, loaded by Ultimate ASI Loader 10.1.2:
+Version 1.1.3, loaded by Ultimate ASI Loader 10.1.2:
 
-- Windows 11, with Right Mouse bound to `ZoomHold` and `ReticleScale=60`.
-- SteamOS (Proton), with Left Trigger bound to `ZoomHold` in `User.ini` and `ReticleScale=60`.
+- Windows 11, Steam build 27329463 and Epic build (`PE timestamp 6b1b2546`).
+- SteamOS (Proton), Steam build 27329463, with Left Trigger bound to `ZoomHold` in `User.ini` and `ReticleScale=60`.
 
 ## Build
 

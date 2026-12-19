@@ -232,7 +232,7 @@ void log_installed(const Installed &in) {
         if (!b)
             snprintf(build, sizeof build, "a build the tests don't cover (PE timestamp %08x)", in.timestamp);
         else
-            snprintf(build, sizeof build, "Steam build %u", (unsigned)b->steam_build);
+            snprintf(build, sizeof build, "%s", b->label);
         char scale[32] = "";
         if (in.reticle_scale != 100) snprintf(scale, sizeof scale, ", reticle scale %d%%", in.reticle_scale);
         modkit::log::line(1, "found the game's code in %u ms, %s: aiming tweaks ready (%s%s)", (unsigned)in.find_ms,

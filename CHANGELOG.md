@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.3 (2026-12-19)
+
+- **BioShock 2: Legacy Edition:** fixed the Epic Games Store build (`PE timestamp 6b1b2546`) failing the startup
+  input-poll signature check. Both Steam and Epic builds are now supported.
+
 ## 1.1.2 (2026-12-14)
 
 - **BioShock 2: Legacy Edition:** added per-process named events (`Local\AimingTweaks.ZoomHold.<pid>` and, when

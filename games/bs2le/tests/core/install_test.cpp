@@ -52,7 +52,8 @@ struct Expected {
     uint32_t tick, runner, flash_display, flash_set_var, find_class, find_field, log_global;
 };
 constexpr Expected kExpected[] = {{0x6b187876, 0xc42c50, 0x69cf60, 0xba5660, 0xbb0ab0, 0x19dd, 0x5696, 0x19605a4},
-                                  {0x6b1c6936, 0xc42c50, 0x69cf60, 0xba5660, 0xbb0ab0, 0x19dd, 0x5696, 0x19605a4}};
+                                  {0x6b1c6936, 0xc42c50, 0x69cf60, 0xba5660, 0xbb0ab0, 0x19dd, 0x5696, 0x19605a4},
+                                  {0x6b1b2546, 0xc76300, 0x6ac7c0, 0xbd7d30, 0xbe3430, 0x19dd, 0x5682, 0x19ce5e4}};
 
 // mouse-read block in these builds: must stay untouched
 constexpr uint32_t kMouseBlockRva = 0xc43e24;
@@ -184,7 +185,7 @@ void a_changed_tick_refuses() {
     if (!img) return;
     ZoomFound z;
     CHECK(found_zoom(img, &z));
-    z.tick[0x35] ^= 0x10;
+    z.tick[0x2d] ^= 0x10;
     refuses(img, "the input poll has changed", "a changed tick refuses");
 }
 
